@@ -4430,10 +4430,15 @@ static id portTransformResponseData(id self, SEL _cmd, id value) {
         if (isVillage && manager.enableAutoAntVillage) {
             if (ctrlUrl && [AntForestManager isVillageURL:ctrlUrl] && manager.villageBridge != self) {
                 manager.villageBridge = self;
-                [manager recordStage:@"蚂蚁新村 · 已绑定新村 H5 Bridge"];
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(500 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
-                    [manager runAntVillageAutomationWithForce:YES];
-                });
+                static NSTimeInterval sLastVillageBindLogAt = 0;
+                NSTimeInterval nowBind = [[NSDate date] timeIntervalSince1970];
+                if (nowBind - sLastVillageBindLogAt > 60.0) {
+                    sLastVillageBindLogAt = nowBind;
+                    [manager recordStage:@"蚂蚁新村 · 已绑定新村 H5 Bridge"];
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(500 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                        [manager runAntVillageAutomationWithForce:YES];
+                    });
+                }
             }
             [manager handleVillageResponse:dict ?: resData];
         }
