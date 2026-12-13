@@ -12980,6 +12980,8 @@ static NSString *sAntVillageDisabledDate = nil;
 static NSString *sAntVillageTicketDoneDate = nil;
 static NSString *sAntVillagePendingTicketFriendId = nil;
 static NSInteger sAntVillageTicketRoundSteps = 0;
+static NSString *sAntVillagePendingQAActivityId = nil;
+static NSString *sAntVillagePendingQAOutBizId = nil;
 static NSString *sAntVillageDailyCacheDate = nil;
 static NSMutableSet<NSString *> *sAntVillageDoneTasksToday = nil;
 static NSMutableSet<NSString *> *sAntVillageAwardedTasksToday = nil;
@@ -13047,6 +13049,7 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
     NSDictionary *res = [dict[@"resData"] isKindOfClass:NSDictionary.class] ? dict[@"resData"] : dict;
     if (![res isKindOfClass:NSDictionary.class]) return NO;
     if (res[@"astReceivableCoinVO"] || res[@"astUserShopList"] || res[@"signRewardModelList"] || res[@"canPasteTicketCount"] != nil || res[@"pasteIncome"]) return YES;
+    if (res[@"questionId"] && [res[@"options"] isKindOfClass:NSArray.class] && sAntVillagePendingQAActivityId.length > 0) return YES;
     if (res[@"seatsMap"] && (res[@"currentVillage"] || sAntVillagePendingTicketFriendId.length > 0)) return YES;
     if (res[@"signListModel"] && [res[@"taskModels"] isKindOfClass:NSArray.class]) return YES;
     NSDictionary *playing = [res[@"playingResult"] isKindOfClass:NSDictionary.class] ? res[@"playingResult"] : nil;
@@ -13125,7 +13128,8 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3200 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
             AntForestManager *strongSelf = weakSelf;
             if (!strongSelf || !strongSelf.enableAutoAntVillage) return;
-            [strongSelf sendAntVillageRpc:@"com.alipay.antstall.friend.nextTicketFriend" requestDataJson:@"[{\"source\":\"ANTFARM\"}]" tag:@"nextticket"];
+            NSString *ntReq = [NSString stringWithFormat:@"[{\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", kAntVillageRpcVersion];
+            [strongSelf sendAntVillageRpc:@"com.alipay.antstall.friend.nextTicketFriend" requestDataJson:ntReq tag:@"nextticket"];
         });
     }
 }
@@ -13148,8 +13152,9 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
         if (![res isKindOfClass:NSDictionary.class]) return;
         NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
 
-        // 0. 未开通蚂蚁新村检测
-        if (res[@"hasRegister"] != nil) {
+        // 0. 未开通蚂蚁新村检测（仅对自己首页生效，避免误判好友首页）
+        BOOL isSelfHomeResp = (res[@"astReceivableCoinVO"] != nil);
+        if (isSelfHomeResp && res[@"hasRegister"] != nil) {
             BOOL hasReg = [res[@"hasRegister"] boolValue];
             BOOL hasQuit = [res[@"hasQuit"] boolValue];
             if (!hasReg || hasQuit) {
@@ -13173,7 +13178,6 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
 
         // 2. 收取经营所得木兰币（MASTER 摊位）+ 请走自己家已到时间的好友小摊
         NSDictionary *seatsMap = [res[@"seatsMap"] isKindOfClass:NSDictionary.class] ? res[@"seatsMap"] : nil;
-        BOOL isSelfHomeResp = (res[@"astReceivableCoinVO"] != nil || res[@"hasRegister"] != nil);
         if (seatsMap && isSelfHomeResp) {
             NSDictionary *masterSeat = [seatsMap[@"MASTER"] isKindOfClass:NSDictionary.class] ? seatsMap[@"MASTER"] : nil;
             NSDictionary *coinsMap = [masterSeat[@"coinsMap"] isKindOfClass:NSDictionary.class] ? masterSeat[@"coinsMap"] : nil;
@@ -13261,7 +13265,8 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
             if (sAntVillageTicketRoundSteps < 10 && ![sAntVillageTicketDoneDate isEqualToString:getCurrentDateString()]) {
                 double nextDelay = 1.5 + 0.6 * pasted;
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(nextDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    [weakSelf sendAntVillageRpc:@"com.alipay.antstall.friend.nextTicketFriend" requestDataJson:@"[{\"source\":\"ANTFARM\"}]" tag:@"nextticket"];
+                    NSString *ntReq = [NSString stringWithFormat:@"[{\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", kAntVillageRpcVersion];
+                    [weakSelf sendAntVillageRpc:@"com.alipay.antstall.friend.nextTicketFriend" requestDataJson:ntReq tag:@"nextticket"];
                 });
             }
         }
@@ -13277,6 +13282,9 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
             } else if (friendUid.length && sAntVillageTicketRoundSteps < 10) {
                 sAntVillageTicketRoundSteps++;
                 sAntVillagePendingTicketFriendId = friendUid;
+                if (sAntVillageTicketRoundSteps == 1) {
+                    [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 剩余 %ld 张罚单，正在前往好友家检查超时小摊", (long)remain]];
+                }
                 NSString *fhReq = [NSString stringWithFormat:@"[{\"arouseAppParams\":{},\"friendUserId\":\"%@\",\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", friendUid, kAntVillageRpcVersion];
                 [self sendAntVillageRpc:@"com.alipay.antstall.friend.home" requestDataJson:fhReq tag:@"friendhome"];
             }
@@ -13287,6 +13295,38 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
         if (pasteIncome) {
             double amt = pasteIncome[@"amount"] ? [pasteIncome[@"amount"] doubleValue] : 0;
             [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 贴罚单成功（获得 %.0f 木兰币）", amt]];
+        }
+
+        // 2f. 处理「职业小知识问答」题目回包并自动提交答题
+        if (res[@"questionId"] && [res[@"options"] isKindOfClass:NSArray.class] && sAntVillagePendingQAActivityId.length > 0) {
+            NSString *qid = [NSString stringWithFormat:@"%@", res[@"questionId"]];
+            NSArray *opts = (NSArray *)res[@"options"];
+            NSString *qTitle = [res[@"title"] isKindOfClass:NSString.class] ? res[@"title"] : @"职业小知识问答";
+            NSString *actId = [sAntVillagePendingQAActivityId copy];
+            NSString *outBizId = [sAntVillagePendingQAOutBizId copy];
+            sAntVillagePendingQAActivityId = nil;
+            sAntVillagePendingQAOutBizId = nil;
+            if (qid.length && opts.count > 0 && [opts.firstObject isKindOfClass:NSString.class]) {
+                NSString *ans = (NSString *)opts.firstObject;
+                NSData *ansJsonData = [NSJSONSerialization dataWithJSONObject:@{
+                    @"activityId": actId,
+                    @"answer": ans,
+                    @"dadaVersion": @"1.3.0",
+                    @"questionId": qid,
+                    @"version": @(1),
+                    @"outBizId": outBizId ?: @""
+                } options:0 error:nil];
+                if (ansJsonData) {
+                    NSString *objStr = [[NSString alloc] initWithData:ansJsonData encoding:NSUTF8StringEncoding];
+                    NSString *submitReq = [NSString stringWithFormat:@"[%@]", objStr];
+                    [self sendAntVillageRpc:@"com.alipay.reading.game.dada.openDailyAnswer.submitAnswer" requestDataJson:submitReq tag:@"qasubmit"];
+                    [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 职业小知识问答已作答「%@」→ 选「%@」", qTitle.length > 24 ? [qTitle substringToIndex:24] : qTitle, ans]];
+                    __weak typeof(self) weakSelf = self;
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1800 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                        [weakSelf receiveAntVillageTaskAward:@"ANTSTALL_NORMAL_DAILY_QA" title:@"职业小知识问答"];
+                    });
+                }
+            }
         }
 
         // 3. 每日签到 + 加速产币任务列表
@@ -13350,7 +13390,41 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
                 if (![status isEqualToString:@"TODO"]) continue;
                 if ([sAntVillageDoneTasksToday containsObject:taskType]) continue;
 
-                // 【木兰市集】逛精选好物（xlight 交互任务）
+                // 1) 职业小知识问答
+                if ([taskType isEqualToString:@"ANTSTALL_NORMAL_DAILY_QA"]) {
+                    NSString *jumpUrl = [bizInfo[@"taskJumpUrl"] isKindOfClass:NSString.class] && [bizInfo[@"taskJumpUrl"] length]
+                        ? bizInfo[@"taskJumpUrl"]
+                        : ([bizInfo[@"targetUrl"] isKindOfClass:NSString.class] ? bizInfo[@"targetUrl"] : @"");
+                    NSString *actId = afExtractUrlParam(jumpUrl, @"activityId");
+                    NSString *outBiz = afExtractUrlParam(jumpUrl, @"outBizId");
+                    if (actId.length) {
+                        [sAntVillageDoneTasksToday addObject:taskType];
+                        sAntVillagePendingQAActivityId = actId;
+                        sAntVillagePendingQAOutBizId = outBiz ?: @"";
+                        NSString *qaReq = [NSString stringWithFormat:@"[{\"activityId\":\"%@\",\"dadaVersion\":\"1.3.0\",\"version\":1}]", actId];
+                        [self sendAntVillageRpc:@"com.alipay.reading.game.dada.openDailyAnswer.getQuestion" requestDataJson:qaReq tag:@"qa"];
+                        [self recordStage:@"蚂蚁新村 · 正在获取「职业小知识问答」题目..."];
+                    }
+                    continue;
+                }
+
+                // 2) 进入淘宝芭芭农场领免费水果（callAppSchema）
+                if ([taskType isEqualToString:@"ANTSTALL_TASK_taojinbihuanduan"]) {
+                    NSString *targetUrl = [bizInfo[@"targetUrl"] isKindOfClass:NSString.class] ? bizInfo[@"targetUrl"] : @"";
+                    NSString *sc = afExtractUrlParam(targetUrl, @"sceneCode");
+                    if (sc.length) {
+                        [sAntVillageDoneTasksToday addObject:taskType];
+                        NSString *callReq = [NSString stringWithFormat:@"[{\"sceneCode\":\"%@\"}]", sc];
+                        [self sendAntVillageRpc:@"alipay.antmember.callApp.queryCallAppSchema" requestDataJson:callReq tag:@"callapp"];
+                        [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 自动触发外跳任务「%@」", title]];
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3000 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                            [weakSelf receiveAntVillageTaskAward:taskType title:title];
+                        });
+                    }
+                    continue;
+                }
+
+                // 3) 【木兰市集】逛精选好物（xlight 交互任务）
                 if ([taskType isEqualToString:@"ANTSTALL_XLIGHT_VARIABLE_AWARD"]) {
                     if (now - sAntVillageLastXlightAt > 60.0) {
                         sAntVillageLastXlightAt = now;
@@ -13362,8 +13436,14 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
                     continue;
                 }
 
+                // 跳过邀请开通 / 好友助力分享类
+                if ([taskType isEqualToString:@"ANTSTALL_NORMAL_INVITE_REGISTER"] || [taskType isEqualToString:@"ANTSTALL_P2P_DAILY_SHARER"]) {
+                    continue;
+                }
+
                 if (!isAntVillageSafeTaskTitle(title)) continue;
-                if ([actionType isEqualToString:@"VISIT_AUTO_FINISH"] || [directFinishTypes containsObject:taskType]) {
+                // 4) 所有安全的访问/签到/逛一逛任务统一尝试完成并领奖（涵盖会员签到、一淘、快手、金豆夺宝、美丽工坊等）
+                if ([actionType isEqualToString:@"VISIT_AUTO_FINISH"] || [directFinishTypes containsObject:taskType] || [title containsString:@"逛"] || [title containsString:@"签到"] || [title containsString:@"访问"] || [title containsString:@"看"]) {
                     [sAntVillageDoneTasksToday addObject:taskType];
                     stepIdx++;
                     double delay = 0.8 * stepIdx;
@@ -13373,6 +13453,8 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
                         NSString *outBizNo = [NSString stringWithFormat:@"%@_%.0f", taskType, [[NSDate date] timeIntervalSince1970] * 1000.0];
                         NSString *finishReq = [NSString stringWithFormat:@"[{\"outBizNo\":\"%@\",\"requestType\":\"RPC\",\"sceneCode\":\"ANTSTALL_TASK\",\"source\":\"AST\",\"systemType\":\"ios\",\"taskType\":\"%@\",\"version\":\"%@\"}]", outBizNo, taskType, kAntVillageRpcVersion];
                         [strongSelf sendAntVillageRpc:@"com.alipay.antiep.finishTask" requestDataJson:finishReq tag:@"finish"];
+                        NSString *stallFinishReq = [NSString stringWithFormat:@"[{\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"taskType\":\"%@\",\"version\":\"%@\"}]", taskType, kAntVillageRpcVersion];
+                        [strongSelf sendAntVillageRpc:@"com.alipay.antstall.task.finish" requestDataJson:stallFinishReq tag:@"stallfinish"];
                         [strongSelf recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 自动完成加速任务「%@」", title]];
                         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1800 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
                             [weakSelf receiveAntVillageTaskAward:taskType title:title];
