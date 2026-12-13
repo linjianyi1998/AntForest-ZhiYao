@@ -2345,8 +2345,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         @"4. 更新日志就在这儿",
         @"点叶子 → 齿轮左边的小报纸按钮，随时看这版加了啥。",
         @"",
-        @"5. 蚂蚁新村自动领木兰币与加速产币",
-        @"支持后台自动收取经营木兰币与小摊结余、每日加速产币签到、自动完成浏览与木兰市集精选好物任务并领奖、顺手收肥料及空闲小摊一键摆摊。",
+        @"5. 蚂蚁新村全套自动化",
+        @"支持后台自动收取经营木兰币与小摊结余、每日加速产币签到、浏览与木兰市集加速任务领奖、已停产小摊全部收摊并一键重摆、自动请走家中超时摆摊好友、自动去好友家贴罚单与收肥料。",
         @"",
         @"最近修好的：",
         @"· 修好了攒完能量后「去领奖」点不到：画布、图片、原生浮层画的按钮现在也能认出来。",
@@ -2463,7 +2463,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UIButton *manorHire = [self settingsButtonWithTitle:@"蚂蚁庄园雇佣好友" detail:manorHireDetail icon:@"person.2.fill" action:@selector(showManorHire)];
     self.manorHireButton = manorHire;
 
-    UIButton *antVillage = [self settingsButtonWithTitle:@"蚂蚁新村（木兰币与加速产币）" detail:@"自动领木兰币/小摊结余、每日签到、浏览与木兰市集加速任务、收肥料及空闲一键摆摊" icon:@"building.2.fill" action:nil];
+    UIButton *antVillage = [self settingsButtonWithTitle:@"蚂蚁新村（木兰币与加速产币）" detail:@"领木兰币/签到/加速任务/停产收摊重摆/请走超时好友/自动贴罚单" icon:@"building.2.fill" action:nil];
     UISwitch *antVillageSwitch = [[UISwitch alloc] init]; antVillageSwitch.on = AntForestManager.sharedInstance.enableAutoAntVillage; antVillageSwitch.translatesAutoresizingMaskIntoConstraints = NO; [antVillageSwitch addTarget:self action:@selector(toggleAutoAntVillage:) forControlEvents:UIControlEventValueChanged]; [antVillage addSubview:antVillageSwitch];
     
     UIButton *patrolNew = [self settingsButtonWithTitle:@"新版保护地（大富翁）" detail:@"森林首页后台自动完成巡护步数任务、领机会、掷骰子并确认事件" icon:@"dice.fill" action:nil];

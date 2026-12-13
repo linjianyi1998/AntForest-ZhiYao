@@ -12972,11 +12972,19 @@ static NSTimeInterval sAntVillageLastSettleAt = 0;
 static NSTimeInterval sAntVillageLastReceivableAt = 0;
 static NSTimeInterval sAntVillageLastSignAt = 0;
 static NSTimeInterval sAntVillageLastOneKeyOpenAt = 0;
+static NSTimeInterval sAntVillageLastCloseShopAt = 0;
+static NSTimeInterval sAntVillageLastSendBackAt = 0;
+static NSTimeInterval sAntVillageLastTicketQueryAt = 0;
 static NSTimeInterval sAntVillageLastXlightAt = 0;
 static NSString *sAntVillageDisabledDate = nil;
+static NSString *sAntVillageTicketDoneDate = nil;
+static NSString *sAntVillagePendingTicketFriendId = nil;
+static NSInteger sAntVillageTicketRoundSteps = 0;
 static NSString *sAntVillageDailyCacheDate = nil;
 static NSMutableSet<NSString *> *sAntVillageDoneTasksToday = nil;
 static NSMutableSet<NSString *> *sAntVillageAwardedTasksToday = nil;
+static NSMutableSet<NSString *> *sAntVillageClosedShopsRecently = nil;
+static NSMutableSet<NSString *> *sAntVillageSentBackBills = nil;
 
 static void initAntVillageDailyCache(void) {
     NSString *today = getCurrentDateString();
@@ -12984,18 +12992,25 @@ static void initAntVillageDailyCache(void) {
         sAntVillageDailyCacheDate = today;
         sAntVillageDoneTasksToday = [NSMutableSet set];
         sAntVillageAwardedTasksToday = [NSMutableSet set];
+        sAntVillageClosedShopsRecently = [NSMutableSet set];
+        sAntVillageSentBackBills = [NSMutableSet set];
         sAntVillageDisabledDate = nil;
+        sAntVillageTicketDoneDate = nil;
+        sAntVillagePendingTicketFriendId = nil;
+        sAntVillageTicketRoundSteps = 0;
     }
     if (!sAntVillageDoneTasksToday) sAntVillageDoneTasksToday = [NSMutableSet set];
     if (!sAntVillageAwardedTasksToday) sAntVillageAwardedTasksToday = [NSMutableSet set];
+    if (!sAntVillageClosedShopsRecently) sAntVillageClosedShopsRecently = [NSMutableSet set];
+    if (!sAntVillageSentBackBills) sAntVillageSentBackBills = [NSMutableSet set];
 }
 
 static BOOL isAntVillageSafeTaskTitle(NSString *title) {
     if (!title.length) return YES;
     NSArray<NSString *> *blocked = @[
         @"充值", @"下单", @"购买", @"消费", @"付款", @"支付", @"借呗", @"花呗",
-        @"基金", @"理财", @"保险", @"信用卡", @"开通", @"邀请", @"助力",
-        @"征途", @"无名之辈", @"玩", @"下载", @"安装", @"实名"
+        @"基金", @"理财", @"保险", @"信用卡", @"开通", @"邀请", @"助力就业",
+        @"征途", @"无名之辈", @"奇幻果园", @"玩一玩", @"玩", @"下载", @"安装", @"实名"
     ];
     for (NSString *kw in blocked) {
         if ([title containsString:kw]) return NO;
@@ -13031,8 +13046,8 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
     NSDictionary *dict = (NSDictionary *)value;
     NSDictionary *res = [dict[@"resData"] isKindOfClass:NSDictionary.class] ? dict[@"resData"] : dict;
     if (![res isKindOfClass:NSDictionary.class]) return NO;
-    if (res[@"astReceivableCoinVO"] || res[@"astUserShopList"] || res[@"signRewardModelList"]) return YES;
-    if (res[@"currentVillage"] && res[@"seatsMap"]) return YES;
+    if (res[@"astReceivableCoinVO"] || res[@"astUserShopList"] || res[@"signRewardModelList"] || res[@"canPasteTicketCount"] != nil || res[@"pasteIncome"]) return YES;
+    if (res[@"seatsMap"] && (res[@"currentVillage"] || sAntVillagePendingTicketFriendId.length > 0)) return YES;
     if (res[@"signListModel"] && [res[@"taskModels"] isKindOfClass:NSArray.class]) return YES;
     NSDictionary *playing = [res[@"playingResult"] isKindOfClass:NSDictionary.class] ? res[@"playingResult"] : nil;
     if (playing && playing[@"eventRewardDetail"]) return YES;
@@ -13095,13 +13110,24 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
         [strongSelf sendAntVillageRpc:@"com.alipay.antstall.manure.collectManure" requestDataJson:manureReq tag:@"manure"];
     });
 
-    // 4. 查询小摊列表，有空闲摊位自动一键摆摊
+    // 4. 查询小摊列表（已停产自动收摊 + 空闲摊位一键摆摊）
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2400 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
         AntForestManager *strongSelf = weakSelf;
         if (!strongSelf || !strongSelf.enableAutoAntVillage) return;
         NSString *shopReq = [NSString stringWithFormat:@"[{\"freeTop\":false,\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", kAntVillageRpcVersion];
         [strongSelf sendAntVillageRpc:@"com.alipay.antstall.shop.list" requestDataJson:shopReq tag:@"shoplist"];
     });
+
+    // 5. 自动查询下一个可贴罚单的好友
+    if (![sAntVillageTicketDoneDate isEqualToString:today] && (now - sAntVillageLastTicketQueryAt > 60.0)) {
+        sAntVillageLastTicketQueryAt = now;
+        sAntVillageTicketRoundSteps = 0;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3200 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+            AntForestManager *strongSelf = weakSelf;
+            if (!strongSelf || !strongSelf.enableAutoAntVillage) return;
+            [strongSelf sendAntVillageRpc:@"com.alipay.antstall.friend.nextTicketFriend" requestDataJson:@"[{\"source\":\"ANTFARM\"}]" tag:@"nextticket"];
+        });
+    }
 }
 
 - (void)receiveAntVillageTaskAward:(NSString *)taskType title:(NSString *)title {
@@ -13145,22 +13171,122 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
             [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 自动收取小摊结余（约 %.0f 木兰币）", amount]];
         }
 
-        // 2. 收取经营所得木兰币（MASTER 摊位）
+        // 2. 收取经营所得木兰币（MASTER 摊位）+ 请走自己家已到时间的好友小摊
         NSDictionary *seatsMap = [res[@"seatsMap"] isKindOfClass:NSDictionary.class] ? res[@"seatsMap"] : nil;
-        NSDictionary *masterSeat = [seatsMap[@"MASTER"] isKindOfClass:NSDictionary.class] ? seatsMap[@"MASTER"] : nil;
-        NSDictionary *coinsMap = [masterSeat[@"coinsMap"] isKindOfClass:NSDictionary.class] ? masterSeat[@"coinsMap"] : nil;
-        NSDictionary *masterCoin = [coinsMap[@"MASTER"] isKindOfClass:NSDictionary.class] ? coinsMap[@"MASTER"] : nil;
-        if (masterCoin && (now - sAntVillageLastSettleAt > 30.0)) {
-            NSString *assetId = [masterCoin[@"assetId"] isKindOfClass:NSString.class] ? masterCoin[@"assetId"] : nil;
-            NSDictionary *money = [masterCoin[@"money"] isKindOfClass:NSDictionary.class] ? masterCoin[@"money"] : nil;
-            double settleCoin = money[@"amount"] ? [money[@"amount"] doubleValue] : 0;
-            BOOL fullShow = [masterCoin[@"fullShow"] boolValue];
-            if (assetId.length && (fullShow || settleCoin >= 10.0)) {
-                sAntVillageLastSettleAt = now;
-                NSString *req = [NSString stringWithFormat:@"[{\"assetId\":\"%@\",\"coinType\":\"MASTER\",\"settleCoin\":%.0f,\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", assetId, settleCoin, kAntVillageRpcVersion];
-                [self sendAntVillageRpc:@"com.alipay.antstall.self.settle" requestDataJson:req tag:@"settle"];
-                [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 自动收取木兰币（%.0f 币）", settleCoin]];
+        BOOL isSelfHomeResp = (res[@"astReceivableCoinVO"] != nil || res[@"hasRegister"] != nil);
+        if (seatsMap && isSelfHomeResp) {
+            NSDictionary *masterSeat = [seatsMap[@"MASTER"] isKindOfClass:NSDictionary.class] ? seatsMap[@"MASTER"] : nil;
+            NSDictionary *coinsMap = [masterSeat[@"coinsMap"] isKindOfClass:NSDictionary.class] ? masterSeat[@"coinsMap"] : nil;
+            NSDictionary *masterCoin = [coinsMap[@"MASTER"] isKindOfClass:NSDictionary.class] ? coinsMap[@"MASTER"] : nil;
+            if (masterCoin && (now - sAntVillageLastSettleAt > 30.0)) {
+                NSString *assetId = [masterCoin[@"assetId"] isKindOfClass:NSString.class] ? masterCoin[@"assetId"] : nil;
+                NSDictionary *money = [masterCoin[@"money"] isKindOfClass:NSDictionary.class] ? masterCoin[@"money"] : nil;
+                double settleCoin = money[@"amount"] ? [money[@"amount"] doubleValue] : 0;
+                BOOL fullShow = [masterCoin[@"fullShow"] boolValue];
+                if (assetId.length && (fullShow || settleCoin >= 10.0)) {
+                    sAntVillageLastSettleAt = now;
+                    NSString *req = [NSString stringWithFormat:@"[{\"assetId\":\"%@\",\"coinType\":\"MASTER\",\"settleCoin\":%.0f,\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", assetId, settleCoin, kAntVillageRpcVersion];
+                    [self sendAntVillageRpc:@"com.alipay.antstall.self.settle" requestDataJson:req tag:@"settle"];
+                    [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 自动收取木兰币（%.0f 币）", settleCoin]];
+                }
             }
+
+            // 2b. 请走自己家里已满 2 小时（121 分钟）的好友小摊
+            if (now - sAntVillageLastSendBackAt > 20.0) {
+                long long nowMs = (long long)(now * 1000.0);
+                __weak typeof(self) weakSelf = self;
+                NSInteger sentCount = 0;
+                for (int i = 1; i <= 2; i++) {
+                    NSString *seatKey = [NSString stringWithFormat:@"GUEST_0%d", i];
+                    NSDictionary *seat = [seatsMap[seatKey] isKindOfClass:NSDictionary.class] ? seatsMap[seatKey] : nil;
+                    if (!seat) continue;
+                    NSString *status = [seat[@"status"] isKindOfClass:NSString.class] ? seat[@"status"] : @"";
+                    if ([status isEqualToString:@"FREE"]) continue;
+                    NSString *seatId = [seat[@"seatId"] isKindOfClass:NSString.class] ? seat[@"seatId"] : nil;
+                    NSString *rentLastUser = [seat[@"rentLastUser"] isKindOfClass:NSString.class] ? seat[@"rentLastUser"] : nil;
+                    NSString *rentLastBill = [seat[@"rentLastBill"] isKindOfClass:NSString.class] ? seat[@"rentLastBill"] : nil;
+                    NSString *rentLastShop = [seat[@"rentLastShop"] isKindOfClass:NSString.class] ? seat[@"rentLastShop"] : nil;
+                    long long bizStartTime = seat[@"bizStartTime"] ? [seat[@"bizStartTime"] longLongValue] : 0;
+                    if (!seatId.length || !rentLastUser.length || !rentLastBill.length || !rentLastShop.length || bizStartTime <= 0) continue;
+                    if ([sAntVillageSentBackBills containsObject:rentLastBill]) continue;
+                    // 满 121 分钟（超过 2 小时保护期）即自动请走
+                    if (nowMs - bizStartTime >= 121LL * 60LL * 1000LL) {
+                        [sAntVillageSentBackBills addObject:rentLastBill];
+                        sAntVillageLastSendBackAt = now;
+                        sentCount++;
+                        double delay = 0.6 * sentCount;
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                            AntForestManager *strongSelf = weakSelf;
+                            if (!strongSelf) return;
+                            NSString *preReq = [NSString stringWithFormat:@"[{\"billNo\":\"%@\",\"seatId\":\"%@\",\"shopId\":\"%@\",\"shopUserId\":\"%@\",\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", rentLastBill, seatId, rentLastShop, rentLastUser, kAntVillageRpcVersion];
+                            [strongSelf sendAntVillageRpc:@"com.alipay.antstall.friend.shop.sendback.pre" requestDataJson:preReq tag:@"sendbackpre"];
+                            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(700 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                                NSString *sbReq = [NSString stringWithFormat:@"[{\"seatId\":\"%@\",\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", seatId, kAntVillageRpcVersion];
+                                [weakSelf sendAntVillageRpc:@"com.alipay.antstall.friend.shop.sendback" requestDataJson:sbReq tag:@"sendback"];
+                                [weakSelf recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 已请走超时摆摊好友（%@）", seatKey]];
+                            });
+                        });
+                    }
+                }
+            }
+        }
+
+        // 2c. 好友新村首页回包 → 检查并自动贴罚单
+        if (seatsMap && !isSelfHomeResp && sAntVillagePendingTicketFriendId.length > 0) {
+            NSString *targetFriendId = [sAntVillagePendingTicketFriendId copy];
+            sAntVillagePendingTicketFriendId = nil;
+            __weak typeof(self) weakSelf = self;
+            NSInteger pasted = 0;
+            for (int i = 1; i <= 2; i++) {
+                NSString *seatKey = [NSString stringWithFormat:@"GUEST_0%d", i];
+                NSDictionary *seat = [seatsMap[seatKey] isKindOfClass:NSDictionary.class] ? seatsMap[seatKey] : nil;
+                if (!seat) continue;
+                BOOL canOpenShop = [seat[@"canOpenShop"] boolValue];
+                BOOL overTicketProtection = [seat[@"overTicketProtection"] boolValue];
+                if (canOpenShop || !overTicketProtection) continue;
+                NSString *billNo = [seat[@"rentLastBill"] isKindOfClass:NSString.class] ? seat[@"rentLastBill"] : nil;
+                NSString *seatId = [seat[@"seatId"] isKindOfClass:NSString.class] ? seat[@"seatId"] : nil;
+                NSString *shopId = [seat[@"rentLastShop"] isKindOfClass:NSString.class] ? seat[@"rentLastShop"] : nil;
+                NSString *shopUserId = [seat[@"rentLastUser"] isKindOfClass:NSString.class] ? seat[@"rentLastUser"] : nil;
+                NSString *seatUserId = [seat[@"userId"] isKindOfClass:NSString.class] ? seat[@"userId"] : targetFriendId;
+                if (!billNo.length || !seatId.length || !shopId.length || !shopUserId.length || !seatUserId.length) continue;
+                pasted++;
+                double delay = 0.6 * pasted;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    NSString *pasteReq = [NSString stringWithFormat:@"[{\"billNo\":\"%@\",\"seatId\":\"%@\",\"shopId\":\"%@\",\"shopUserId\":\"%@\",\"seatUserId\":\"%@\",\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", billNo, seatId, shopId, shopUserId, seatUserId, kAntVillageRpcVersion];
+                    [weakSelf sendAntVillageRpc:@"com.alipay.antstall.friend.paste.ticket" requestDataJson:pasteReq tag:@"pasteticket"];
+                });
+            }
+            // 继续查下一个可贴罚单的好友
+            if (sAntVillageTicketRoundSteps < 10 && ![sAntVillageTicketDoneDate isEqualToString:getCurrentDateString()]) {
+                double nextDelay = 1.5 + 0.6 * pasted;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(nextDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    [weakSelf sendAntVillageRpc:@"com.alipay.antstall.friend.nextTicketFriend" requestDataJson:@"[{\"source\":\"ANTFARM\"}]" tag:@"nextticket"];
+                });
+            }
+        }
+
+        // 2d. 处理 nextTicketFriend 回包（触发去好友家贴罚单）
+        if (res[@"canPasteTicketCount"] != nil) {
+            NSInteger remain = [res[@"canPasteTicketCount"] integerValue];
+            NSString *friendUid = [res[@"friendUserId"] isKindOfClass:NSString.class] ? res[@"friendUserId"] : nil;
+            if (remain <= 0) {
+                sAntVillageTicketDoneDate = getCurrentDateString();
+                sAntVillagePendingTicketFriendId = nil;
+                [self recordStage:@"蚂蚁新村 · 今日罚单已全部贴完"];
+            } else if (friendUid.length && sAntVillageTicketRoundSteps < 10) {
+                sAntVillageTicketRoundSteps++;
+                sAntVillagePendingTicketFriendId = friendUid;
+                NSString *fhReq = [NSString stringWithFormat:@"[{\"arouseAppParams\":{},\"friendUserId\":\"%@\",\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", friendUid, kAntVillageRpcVersion];
+                [self sendAntVillageRpc:@"com.alipay.antstall.friend.home" requestDataJson:fhReq tag:@"friendhome"];
+            }
+        }
+
+        // 2e. 处理贴罚单结果回包
+        NSDictionary *pasteIncome = [res[@"pasteIncome"] isKindOfClass:NSDictionary.class] ? res[@"pasteIncome"] : nil;
+        if (pasteIncome) {
+            double amt = pasteIncome[@"amount"] ? [pasteIncome[@"amount"] doubleValue] : 0;
+            [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 贴罚单成功（获得 %.0f 木兰币）", amt]];
         }
 
         // 3. 每日签到 + 加速产币任务列表
@@ -13288,15 +13414,63 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
             }
         }
 
-        // 5. 空闲小摊自动一键摆摊
+        // 5. 已停产小摊自动全部收摊 + 空闲小摊一键重新摆摊
         NSArray *shopList = [res[@"astUserShopList"] isKindOfClass:NSArray.class] ? res[@"astUserShopList"] : nil;
-        if (shopList.count && (now - sAntVillageLastOneKeyOpenAt > 1800.0)) {
+        if (shopList.count) {
+            long long nowMs = (long long)(now * 1000.0);
+            NSMutableArray<NSDictionary *> *expiredShops = [NSMutableArray array];
             NSInteger freeCount = 0;
             for (id sObj in shopList) {
                 if (![sObj isKindOfClass:NSDictionary.class]) continue;
-                if ([sObj[@"status"] isEqualToString:@"FREE"]) freeCount++;
+                NSDictionary *shop = (NSDictionary *)sObj;
+                NSString *status = [shop[@"status"] isKindOfClass:NSString.class] ? shop[@"status"] : @"";
+                if ([status isEqualToString:@"FREE"]) {
+                    freeCount++;
+                    continue;
+                }
+                if ([status isEqualToString:@"OPEN"]) {
+                    NSString *shopId = [shop[@"shopId"] isKindOfClass:NSString.class] ? shop[@"shopId"] : nil;
+                    NSString *billNo = [shop[@"rentLastBill"] isKindOfClass:NSString.class] ? shop[@"rentLastBill"] : nil;
+                    NSDictionary *rentEnv = [shop[@"rentLastEnv"] isKindOfClass:NSDictionary.class] ? shop[@"rentLastEnv"] : nil;
+                    long long gmtLastRent = rentEnv[@"gmtLastRent"] ? [rentEnv[@"gmtLastRent"] longLongValue] : 0;
+                    // 摆摊满 6 小时（360 分钟）即已停产，自动收摊
+                    BOOL isExpired = (gmtLastRent > 0 && (nowMs - gmtLastRent >= 360LL * 60LL * 1000LL));
+                    if (shopId.length && billNo.length && isExpired && ![sAntVillageClosedShopsRecently containsObject:billNo]) {
+                        [expiredShops addObject:@{@"shopId": shopId, @"billNo": billNo}];
+                    }
+                }
             }
-            if (freeCount > 0) {
+
+            if (expiredShops.count > 0 && (now - sAntVillageLastCloseShopAt > 60.0)) {
+                sAntVillageLastCloseShopAt = now;
+                __weak typeof(self) weakSelf = self;
+                [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 检测到 %lu 个已停产小摊，自动全部收摊并重新摆摊", (unsigned long)expiredShops.count]];
+                for (NSUInteger idx = 0; idx < expiredShops.count; idx++) {
+                    NSString *shopId = expiredShops[idx][@"shopId"];
+                    NSString *billNo = expiredShops[idx][@"billNo"];
+                    [sAntVillageClosedShopsRecently addObject:billNo];
+                    double delay = 0.7 * idx;
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                        AntForestManager *strongSelf = weakSelf;
+                        if (!strongSelf) return;
+                        NSString *preReq = [NSString stringWithFormat:@"[{\"billNo\":\"%@\",\"shopId\":\"%@\",\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", billNo, shopId, kAntVillageRpcVersion];
+                        [strongSelf sendAntVillageRpc:@"com.alipay.antstall.user.shop.close.pre" requestDataJson:preReq tag:@"closepre"];
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(600 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                            NSString *closeReq = [NSString stringWithFormat:@"[{\"shopId\":\"%@\",\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", shopId, kAntVillageRpcVersion];
+                            [weakSelf sendAntVillageRpc:@"com.alipay.antstall.user.shop.close" requestDataJson:closeReq tag:@"close"];
+                        });
+                    });
+                }
+                double reopenDelay = 0.7 * expiredShops.count + 2.0;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(reopenDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    AntForestManager *strongSelf = weakSelf;
+                    if (!strongSelf) return;
+                    sAntVillageLastOneKeyOpenAt = [[NSDate date] timeIntervalSince1970];
+                    NSString *openReq = [NSString stringWithFormat:@"[{\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", kAntVillageRpcVersion];
+                    [strongSelf sendAntVillageRpc:@"com.alipay.antstall.user.shop.oneKeyOpen" requestDataJson:openReq tag:@"onekeyopen"];
+                    [strongSelf recordStage:@"蚂蚁新村 · 停产小摊已全部收摊，已发起一键重新摆摊"];
+                });
+            } else if (freeCount > 0 && (now - sAntVillageLastOneKeyOpenAt > 60.0)) {
                 sAntVillageLastOneKeyOpenAt = now;
                 NSString *req = [NSString stringWithFormat:@"[{\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", kAntVillageRpcVersion];
                 [self sendAntVillageRpc:@"com.alipay.antstall.user.shop.oneKeyOpen" requestDataJson:req tag:@"onekeyopen"];
