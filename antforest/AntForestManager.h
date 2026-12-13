@@ -241,11 +241,22 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *loveTreeLearnedOperationType;
 @property (nonatomic, copy, nullable) NSString *loveTreeLearnedRequestData;
 
+// 蚂蚁新村（自动领木兰币、每日签到、加速产币、一键摆摊）
+@property (nonatomic, assign) BOOL enableAutoAntVillage;
+@property (nonatomic, weak, nullable) id villageBridge;
+
 @end
 
 @interface AntForestManager (CustomSettings)
 - (NSString *)quietWindowsDescription;
 - (void)resetQuietWindowsToDefault;
+@end
+
+@interface AntForestManager (AntVillage)
++ (BOOL)isVillageURL:(nullable NSURL *)url;
++ (BOOL)isVillageResponse:(nullable id)value;
+- (void)runAntVillageAutomationWithForce:(BOOL)force;
+- (void)handleVillageResponse:(nullable NSDictionary *)dict;
 @end
 
 @interface AntForestManager (LoveTreeDonate)

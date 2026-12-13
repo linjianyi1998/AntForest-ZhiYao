@@ -10705,6 +10705,11 @@ static BOOL oceanPlanLoggedThisRound = NO;
                     [self runManorDrawMachineBackground];
                 }];
             }
+            if (self.enableAutoAntVillage) {
+                [steps addObject:^{
+                    [self runAntVillageAutomationWithForce:NO];
+                }];
+            }
             if (self.enableAutoRewardTasks) {
                 [steps addObject:^{
                     [self queryVitalityTaskListWithForce:YES];
@@ -12952,6 +12957,355 @@ static void AFRunForestHomeScript(NSString *js, void (^completion)(NSString *res
     sLoveTreeLastCheckAt = 0;
     sLoveTreeProbeRunning = NO;
     [self checkLoveTreeDailyDonate];
+}
+
+@end
+
+
+#pragma mark - AntVillage (蚂蚁新村：自动领木兰币 / 每日签到 / 加速产币 / 一键摆摊)
+
+static NSString *const kAntVillageRpcVersion = @"0.1.2409191354.26";
+static NSString *const kAntVillageDefaultUrl = @"https://68687809.h5app.alipay.com/www/game.html";
+
+static NSTimeInterval sAntVillageLastRunAt = 0;
+static NSTimeInterval sAntVillageLastSettleAt = 0;
+static NSTimeInterval sAntVillageLastReceivableAt = 0;
+static NSTimeInterval sAntVillageLastSignAt = 0;
+static NSTimeInterval sAntVillageLastOneKeyOpenAt = 0;
+static NSTimeInterval sAntVillageLastXlightAt = 0;
+static NSString *sAntVillageDisabledDate = nil;
+static NSString *sAntVillageDailyCacheDate = nil;
+static NSMutableSet<NSString *> *sAntVillageDoneTasksToday = nil;
+static NSMutableSet<NSString *> *sAntVillageAwardedTasksToday = nil;
+
+static void initAntVillageDailyCache(void) {
+    NSString *today = getCurrentDateString();
+    if (![sAntVillageDailyCacheDate isEqualToString:today]) {
+        sAntVillageDailyCacheDate = today;
+        sAntVillageDoneTasksToday = [NSMutableSet set];
+        sAntVillageAwardedTasksToday = [NSMutableSet set];
+        sAntVillageDisabledDate = nil;
+    }
+    if (!sAntVillageDoneTasksToday) sAntVillageDoneTasksToday = [NSMutableSet set];
+    if (!sAntVillageAwardedTasksToday) sAntVillageAwardedTasksToday = [NSMutableSet set];
+}
+
+static BOOL isAntVillageSafeTaskTitle(NSString *title) {
+    if (!title.length) return YES;
+    NSArray<NSString *> *blocked = @[
+        @"充值", @"下单", @"购买", @"消费", @"付款", @"支付", @"借呗", @"花呗",
+        @"基金", @"理财", @"保险", @"信用卡", @"开通", @"邀请", @"助力",
+        @"征途", @"无名之辈", @"玩", @"下载", @"安装", @"实名"
+    ];
+    for (NSString *kw in blocked) {
+        if ([title containsString:kw]) return NO;
+    }
+    return YES;
+}
+
+static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
+    if ([rawBizInfo isKindOfClass:NSDictionary.class]) return (NSDictionary *)rawBizInfo;
+    if ([rawBizInfo isKindOfClass:NSString.class] && [(NSString *)rawBizInfo length] > 0) {
+        NSData *data = [(NSString *)rawBizInfo dataUsingEncoding:NSUTF8StringEncoding];
+        if (data) {
+            id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            if ([obj isKindOfClass:NSDictionary.class]) return (NSDictionary *)obj;
+        }
+    }
+    return nil;
+}
+
+@implementation AntForestManager (AntVillage)
+
++ (BOOL)isVillageURL:(NSURL *)url {
+    NSString *s = url.absoluteString.lowercaseString;
+    if (!s.length) return NO;
+    return [s containsString:@"68687809"] ||
+           [s containsString:@"antstall"] ||
+           [s containsString:@"new_village"] ||
+           [s containsString:@"new-village"];
+}
+
++ (BOOL)isVillageResponse:(id)value {
+    if (![value isKindOfClass:NSDictionary.class]) return NO;
+    NSDictionary *dict = (NSDictionary *)value;
+    NSDictionary *res = [dict[@"resData"] isKindOfClass:NSDictionary.class] ? dict[@"resData"] : dict;
+    if (![res isKindOfClass:NSDictionary.class]) return NO;
+    if (res[@"astReceivableCoinVO"] || res[@"astUserShopList"] || res[@"signRewardModelList"]) return YES;
+    if (res[@"currentVillage"] && res[@"seatsMap"]) return YES;
+    if (res[@"signListModel"] && [res[@"taskModels"] isKindOfClass:NSArray.class]) return YES;
+    NSDictionary *playing = [res[@"playingResult"] isKindOfClass:NSDictionary.class] ? res[@"playingResult"] : nil;
+    if (playing && playing[@"eventRewardDetail"]) return YES;
+    NSString *lastOp = [AntForestManager sharedInstance].lastRpcOperationType;
+    if (lastOp.length && [lastOp containsString:@"com.alipay.antstall"]) return YES;
+    return NO;
+}
+
+- (id)antVillageEffectiveBridge {
+    return self.villageBridge ?: (self.manorBridge ?: self.jsBridge);
+}
+
+- (void)sendAntVillageRpc:(NSString *)operationType requestDataJson:(NSString *)requestDataJson tag:(NSString *)tag {
+    id bridge = [self antVillageEffectiveBridge];
+    if (!bridge || !operationType.length) return;
+    NSString *reqJson = requestDataJson.length ? requestDataJson : @"[{}]";
+    NSString *ts = [NSString stringWithFormat:@"%.0f", [[NSDate date] timeIntervalSince1970] * 1000.0];
+    NSString *rand = [AntForestManager getNumberRandom:10];
+    NSString *cb = [NSString stringWithFormat:@"rpc_antstall_%@_%@.%@", tag ?: @"op", ts, rand];
+    NSString *msg = [NSString stringWithFormat:@"[{\"handlerName\":\"rpc\",\"data\":{\"operationType\":\"%@\",\"showError\":false,\"showLoading\":false,\"requestData\":%@,\"getResponse\":true},\"callbackId\":\"%@\"}]", operationType, reqJson, cb];
+    NSString *url = [self effectiveUrlForBridge:bridge] ?: kAntVillageDefaultUrl;
+    [self safeFlushBridge:bridge message:msg url:url];
+}
+
+- (void)runAntVillageAutomationWithForce:(BOOL)force {
+    if (!self.enableAutoAntVillage) return;
+    if (!force && (isEnergyPriorityQuietWindow() || !isWithinTaskActiveHours())) return;
+    initAntVillageDailyCache();
+    NSString *today = getCurrentDateString();
+    if (!force && [sAntVillageDisabledDate isEqualToString:today]) return;
+
+    id bridge = [self antVillageEffectiveBridge];
+    if (!bridge) return;
+
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    NSTimeInterval minInterval = force ? 15.0 : 600.0;
+    if (now - sAntVillageLastRunAt < minInterval) return;
+    sAntVillageLastRunAt = now;
+
+    [self recordStage:@"蚂蚁新村 · 开始自动检查木兰币、每日签到与加速产币任务"];
+
+    // 1. 查询蚂蚁新村首页（触发自动收结余币 + 收经营木兰币）
+    NSString *homeReq = [NSString stringWithFormat:@"[{\"arouseAppParams\":{},\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", kAntVillageRpcVersion];
+    [self sendAntVillageRpc:@"com.alipay.antstall.self.home" requestDataJson:homeReq tag:@"home"];
+
+    __weak typeof(self) weakSelf = self;
+    // 2. 查询每日签到与加速产币任务列表
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(800 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+        AntForestManager *strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf.enableAutoAntVillage) return;
+        NSString *taskReq = [NSString stringWithFormat:@"[{\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", kAntVillageRpcVersion];
+        [strongSelf sendAntVillageRpc:@"com.alipay.antstall.task.list" requestDataJson:taskReq tag:@"tasklist"];
+    });
+
+    // 3. 顺手收取蚂蚁新村肥料
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1600 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+        AntForestManager *strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf.enableAutoAntVillage) return;
+        NSString *manureReq = [NSString stringWithFormat:@"[{\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", kAntVillageRpcVersion];
+        [strongSelf sendAntVillageRpc:@"com.alipay.antstall.manure.collectManure" requestDataJson:manureReq tag:@"manure"];
+    });
+
+    // 4. 查询小摊列表，有空闲摊位自动一键摆摊
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2400 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+        AntForestManager *strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf.enableAutoAntVillage) return;
+        NSString *shopReq = [NSString stringWithFormat:@"[{\"freeTop\":false,\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", kAntVillageRpcVersion];
+        [strongSelf sendAntVillageRpc:@"com.alipay.antstall.shop.list" requestDataJson:shopReq tag:@"shoplist"];
+    });
+}
+
+- (void)receiveAntVillageTaskAward:(NSString *)taskType title:(NSString *)title {
+    if (!taskType.length) return;
+    initAntVillageDailyCache();
+    if ([sAntVillageAwardedTasksToday containsObject:taskType]) return;
+    [sAntVillageAwardedTasksToday addObject:taskType];
+    NSString *req = [NSString stringWithFormat:@"[{\"ignoreLimit\":true,\"requestType\":\"RPC\",\"sceneCode\":\"ANTSTALL_TASK\",\"source\":\"AST\",\"systemType\":\"ios\",\"taskType\":\"%@\",\"version\":\"%@\"}]", taskType, kAntVillageRpcVersion];
+    [self sendAntVillageRpc:@"com.alipay.antiep.receiveTaskAward" requestDataJson:req tag:@"award"];
+    [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 领取加速产币奖励「%@」", title.length ? title : taskType]];
+}
+
+- (void)handleVillageResponse:(NSDictionary *)dict {
+    if (!self.enableAutoAntVillage || ![dict isKindOfClass:NSDictionary.class]) return;
+    @try {
+        initAntVillageDailyCache();
+        NSDictionary *res = [dict[@"resData"] isKindOfClass:NSDictionary.class] ? dict[@"resData"] : dict;
+        if (![res isKindOfClass:NSDictionary.class]) return;
+        NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+
+        // 0. 未开通蚂蚁新村检测
+        if (res[@"hasRegister"] != nil) {
+            BOOL hasReg = [res[@"hasRegister"] boolValue];
+            BOOL hasQuit = [res[@"hasQuit"] boolValue];
+            if (!hasReg || hasQuit) {
+                sAntVillageDisabledDate = getCurrentDateString();
+                [self recordStage:@"蚂蚁新村 · 当前账号未开通蚂蚁新村，今日不再检查"];
+                return;
+            }
+        }
+
+        // 1. 收取小摊结余木兰币
+        NSDictionary *receivableVO = [res[@"astReceivableCoinVO"] isKindOfClass:NSDictionary.class] ? res[@"astReceivableCoinVO"] : nil;
+        if (receivableVO && [receivableVO[@"hasCoin"] boolValue] && (now - sAntVillageLastReceivableAt > 30.0)) {
+            sAntVillageLastReceivableAt = now;
+            double amount = 0;
+            NSDictionary *rc = [receivableVO[@"receivableCoin"] isKindOfClass:NSDictionary.class] ? receivableVO[@"receivableCoin"] : nil;
+            if (rc && rc[@"amount"]) amount = [rc[@"amount"] doubleValue];
+            NSString *req = [NSString stringWithFormat:@"[{\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", kAntVillageRpcVersion];
+            [self sendAntVillageRpc:@"com.alipay.antstall.self.settle.receivable" requestDataJson:req tag:@"settlerecv"];
+            [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 自动收取小摊结余（约 %.0f 木兰币）", amount]];
+        }
+
+        // 2. 收取经营所得木兰币（MASTER 摊位）
+        NSDictionary *seatsMap = [res[@"seatsMap"] isKindOfClass:NSDictionary.class] ? res[@"seatsMap"] : nil;
+        NSDictionary *masterSeat = [seatsMap[@"MASTER"] isKindOfClass:NSDictionary.class] ? seatsMap[@"MASTER"] : nil;
+        NSDictionary *coinsMap = [masterSeat[@"coinsMap"] isKindOfClass:NSDictionary.class] ? masterSeat[@"coinsMap"] : nil;
+        NSDictionary *masterCoin = [coinsMap[@"MASTER"] isKindOfClass:NSDictionary.class] ? coinsMap[@"MASTER"] : nil;
+        if (masterCoin && (now - sAntVillageLastSettleAt > 30.0)) {
+            NSString *assetId = [masterCoin[@"assetId"] isKindOfClass:NSString.class] ? masterCoin[@"assetId"] : nil;
+            NSDictionary *money = [masterCoin[@"money"] isKindOfClass:NSDictionary.class] ? masterCoin[@"money"] : nil;
+            double settleCoin = money[@"amount"] ? [money[@"amount"] doubleValue] : 0;
+            BOOL fullShow = [masterCoin[@"fullShow"] boolValue];
+            if (assetId.length && (fullShow || settleCoin >= 10.0)) {
+                sAntVillageLastSettleAt = now;
+                NSString *req = [NSString stringWithFormat:@"[{\"assetId\":\"%@\",\"coinType\":\"MASTER\",\"settleCoin\":%.0f,\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", assetId, settleCoin, kAntVillageRpcVersion];
+                [self sendAntVillageRpc:@"com.alipay.antstall.self.settle" requestDataJson:req tag:@"settle"];
+                [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 自动收取木兰币（%.0f 币）", settleCoin]];
+            }
+        }
+
+        // 3. 每日签到 + 加速产币任务列表
+        NSDictionary *signListModel = [res[@"signListModel"] isKindOfClass:NSDictionary.class] ? res[@"signListModel"] : nil;
+        if (signListModel && ![signListModel[@"currentKeySigned"] boolValue] && (now - sAntVillageLastSignAt > 30.0)) {
+            sAntVillageLastSignAt = now;
+            NSString *req = [NSString stringWithFormat:@"[{\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", kAntVillageRpcVersion];
+            [self sendAntVillageRpc:@"com.alipay.antstall.sign.today" requestDataJson:req tag:@"sign"];
+            [self recordStage:@"蚂蚁新村 · 已发起今日加速产币签到"];
+        }
+
+        if ([res[@"signRewardModelList"] isKindOfClass:NSArray.class]) {
+            NSArray *rewards = (NSArray *)res[@"signRewardModelList"];
+            NSMutableArray<NSString *> *parts = [NSMutableArray array];
+            for (id item in rewards) {
+                if (![item isKindOfClass:NSDictionary.class]) continue;
+                NSInteger cnt = [item[@"count"] integerValue];
+                NSString *type = [item[@"type"] isKindOfClass:NSString.class] ? item[@"type"] : @"";
+                if ([type isEqualToString:@"ANTSTALL_HOT"]) {
+                    [parts addObject:[NSString stringWithFormat:@"产速 +%ld/小时", (long)cnt]];
+                } else if (type.length) {
+                    [parts addObject:[NSString stringWithFormat:@"%@x%ld", type, (long)cnt]];
+                }
+            }
+            if (parts.count) {
+                [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 每日签到成功（%@）", [parts componentsJoinedByString:@"，"]]];
+            }
+        }
+
+        NSArray *taskModels = [res[@"taskModels"] isKindOfClass:NSArray.class] ? res[@"taskModels"] : nil;
+        if (taskModels.count) {
+            NSSet<NSString *> *directFinishTypes = [NSSet setWithArray:@[
+                @"ANTSTALL_NORMAL_OPEN_NOTICE",
+                @"tianjiashouye",
+                @"ANTSTALL_ELEME_VISIT",
+                @"ANTSTALL_TASK_diantao202311",
+                @"ANTSTALL_TASK_nongchangleyuan"
+            ]];
+            __block NSInteger stepIdx = 0;
+            __weak typeof(self) weakSelf = self;
+            for (id tObj in taskModels) {
+                if (![tObj isKindOfClass:NSDictionary.class]) continue;
+                NSDictionary *task = (NSDictionary *)tObj;
+                NSString *status = [task[@"taskStatus"] isKindOfClass:NSString.class] ? task[@"taskStatus"] : @"";
+                NSString *taskType = [task[@"taskType"] isKindOfClass:NSString.class] ? task[@"taskType"] : @"";
+                if (!taskType.length || [status isEqualToString:@"RECEIVED"]) continue;
+
+                NSDictionary *bizInfo = parseAntVillageBizInfo(task[@"bizInfo"]);
+                NSString *title = [bizInfo[@"title"] isKindOfClass:NSString.class] ? bizInfo[@"title"] : taskType;
+                NSString *actionType = [bizInfo[@"actionType"] isKindOfClass:NSString.class] ? bizInfo[@"actionType"] : @"";
+
+                if ([status isEqualToString:@"FINISHED"]) {
+                    stepIdx++;
+                    double delay = 0.5 * stepIdx;
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                        [weakSelf receiveAntVillageTaskAward:taskType title:title];
+                    });
+                    continue;
+                }
+
+                if (![status isEqualToString:@"TODO"]) continue;
+                if ([sAntVillageDoneTasksToday containsObject:taskType]) continue;
+
+                // 【木兰市集】逛精选好物（xlight 交互任务）
+                if ([taskType isEqualToString:@"ANTSTALL_XLIGHT_VARIABLE_AWARD"]) {
+                    if (now - sAntVillageLastXlightAt > 60.0) {
+                        sAntVillageLastXlightAt = now;
+                        [sAntVillageDoneTasksToday addObject:taskType];
+                        NSString *xlightReq = @"[{\"positionRequest\":{\"extMap\":{\"xlightPlayInstanceId\":\"300004\"},\"referInfo\":{},\"spaceCode\":\"ANT_FARM_NEW_VILLAGE\"},\"sdkPageInfo\":{\"adComponentType\":\"FEEDS\",\"adComponentVersion\":\"4.11.13\",\"enableFusion\":true,\"networkType\":\"WIFI\",\"pageFrom\":\"ch_url-https://68687809.h5app.alipay.com/www/game.html\",\"pageNo\":1,\"pageUrl\":\"https://render.alipay.com/p/yuyan/180020010001256918/multi-stage-task.html?caprMode=sync&spaceCodeFeeds=ANT_FARM_NEW_VILLAGE&usePlayLink=true&xlightPlayInstanceId=300004\",\"unionAppId\":\"2060090000304921\",\"usePlayLink\":\"true\",\"xlightSDKType\":\"h5\",\"xlightSDKVersion\":\"4.11.13\"}}]";
+                        [self sendAntVillageRpc:@"com.alipay.adexchange.ad.facade.xlightPlugin" requestDataJson:xlightReq tag:@"xlight"];
+                        [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 开始自动浏览任务「%@」", title]];
+                    }
+                    continue;
+                }
+
+                if (!isAntVillageSafeTaskTitle(title)) continue;
+                if ([actionType isEqualToString:@"VISIT_AUTO_FINISH"] || [directFinishTypes containsObject:taskType]) {
+                    [sAntVillageDoneTasksToday addObject:taskType];
+                    stepIdx++;
+                    double delay = 0.8 * stepIdx;
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                        AntForestManager *strongSelf = weakSelf;
+                        if (!strongSelf) return;
+                        NSString *outBizNo = [NSString stringWithFormat:@"%@_%.0f", taskType, [[NSDate date] timeIntervalSince1970] * 1000.0];
+                        NSString *finishReq = [NSString stringWithFormat:@"[{\"outBizNo\":\"%@\",\"requestType\":\"RPC\",\"sceneCode\":\"ANTSTALL_TASK\",\"source\":\"AST\",\"systemType\":\"ios\",\"taskType\":\"%@\",\"version\":\"%@\"}]", outBizNo, taskType, kAntVillageRpcVersion];
+                        [strongSelf sendAntVillageRpc:@"com.alipay.antiep.finishTask" requestDataJson:finishReq tag:@"finish"];
+                        [strongSelf recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 自动完成加速任务「%@」", title]];
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1800 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                            [weakSelf receiveAntVillageTaskAward:taskType title:title];
+                        });
+                    });
+                }
+            }
+        }
+
+        // 4. 处理【木兰市集】xlightPlugin 回包，逐条提交完成并领奖
+        NSDictionary *playingResult = [res[@"playingResult"] isKindOfClass:NSDictionary.class] ? res[@"playingResult"] : nil;
+        if (playingResult) {
+            NSString *pid = [playingResult[@"playingBizId"] isKindOfClass:NSString.class] ? playingResult[@"playingBizId"] : nil;
+            NSDictionary *erd = [playingResult[@"eventRewardDetail"] isKindOfClass:NSDictionary.class] ? playingResult[@"eventRewardDetail"] : nil;
+            NSArray *rewardList = [erd[@"eventRewardInfoList"] isKindOfClass:NSArray.class] ? erd[@"eventRewardInfoList"] : nil;
+            if (pid.length && rewardList.count) {
+                __weak typeof(self) weakSelf = self;
+                NSUInteger count = MIN(rewardList.count, (NSUInteger)6);
+                for (NSUInteger i = 0; i < count; i++) {
+                    id eventObj = rewardList[i];
+                    if (![NSJSONSerialization isValidJSONObject:eventObj]) continue;
+                    NSData *jData = [NSJSONSerialization dataWithJSONObject:eventObj options:0 error:nil];
+                    if (!jData) continue;
+                    NSString *eventJson = [[NSString alloc] initWithData:jData encoding:NSUTF8StringEncoding];
+                    double delay = 2.0 + 2.5 * i;
+                    BOOL isLast = (i == count - 1);
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                        AntForestManager *strongSelf = weakSelf;
+                        if (!strongSelf) return;
+                        NSString *req = [NSString stringWithFormat:@"[{\"extendInfo\":{\"iepTaskSceneCode\":\"ANTSTALL_TASK\",\"iepTaskType\":\"ANTSTALL_XLIGHT_VARIABLE_AWARD\"},\"playBizId\":\"%@\",\"playEventInfo\":%@,\"source\":\"adx\"}]", pid, eventJson];
+                        [strongSelf sendAntVillageRpc:@"com.alipay.adtask.biz.mobilegw.service.interaction.finish" requestDataJson:req tag:@"xlightfin"];
+                        if (isLast) {
+                            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1800 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                                [weakSelf receiveAntVillageTaskAward:@"ANTSTALL_XLIGHT_VARIABLE_AWARD" title:@"木兰市集逛精选好物"];
+                            });
+                        }
+                    });
+                }
+            }
+        }
+
+        // 5. 空闲小摊自动一键摆摊
+        NSArray *shopList = [res[@"astUserShopList"] isKindOfClass:NSArray.class] ? res[@"astUserShopList"] : nil;
+        if (shopList.count && (now - sAntVillageLastOneKeyOpenAt > 1800.0)) {
+            NSInteger freeCount = 0;
+            for (id sObj in shopList) {
+                if (![sObj isKindOfClass:NSDictionary.class]) continue;
+                if ([sObj[@"status"] isEqualToString:@"FREE"]) freeCount++;
+            }
+            if (freeCount > 0) {
+                sAntVillageLastOneKeyOpenAt = now;
+                NSString *req = [NSString stringWithFormat:@"[{\"source\":\"ch_appcenter__chsub_9patch\",\"systemType\":\"ios\",\"version\":\"%@\"}]", kAntVillageRpcVersion];
+                [self sendAntVillageRpc:@"com.alipay.antstall.user.shop.oneKeyOpen" requestDataJson:req tag:@"onekeyopen"];
+                [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 检测到 %ld 个空闲小摊，已发起一键摆摊", (long)freeCount]];
+            }
+        }
+    } @catch (NSException *e) {
+        NSLog(@"[AntForestPort] Exception in handleVillageResponse: %@", e);
+    }
 }
 
 @end
