@@ -1089,6 +1089,12 @@ static void installEarnEnergyCollector(id controller) {
 @property (nonatomic, strong) UILabel *totalLabel;
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UIButton *intervalButton;
+@property (nonatomic, strong) UIView *switchCard;
+@property (nonatomic, strong) UILabel *switchToggleLabel;
+@property (nonatomic, assign) BOOL switchesExpanded;
+@property (nonatomic, assign) NSInteger selectedCategory; // 0=全部, 1=森林, 2=庄园, 3=海洋, 4=农场, 5=任务, 6=系统
+@property (nonatomic, strong) NSArray<UIButton *> *categoryButtons;
+@property (nonatomic, strong) NSArray<NSArray *> *filteredEntries; // @[ @(seq), rawString ]
 @end
 
 @interface AntForestSchedulePanel : UIViewController <UITableViewDataSource, UITableViewDelegate>
@@ -2682,96 +2688,195 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 
 @implementation AntForestLogPanel
 
+static UIImage *afSymbolImage(NSString *primary, NSString *fallback, CGFloat pointSize, UIImageSymbolWeight weight) {
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:pointSize weight:weight];
+    UIImage *img = [UIImage systemImageNamed:primary withConfiguration:cfg];
+    if (!img && fallback.length) {
+        img = [UIImage systemImageNamed:fallback withConfiguration:cfg];
+    }
+    return img;
+}
+
+static NSInteger afLogCategoryForText(NSString *text) {
+    if (!text.length) return 6;
+    if ([text containsString:@"庄园"] || [text containsString:@"小鸡"] || [text containsString:@"饲料"] || [text containsString:@"雇佣"] || [text containsString:@"蚂蚁新村"] || [text containsString:@"木兰币"] || [text containsString:@"罚单"] || [text containsString:@"小摊"]) return 2; // 庄园/新村
+    if ([text containsString:@"海洋"] || [text containsString:@"海域"] || [text containsString:@"拼图"] || [text containsString:@"垃圾"]) return 3; // 海洋
+    if ([text containsString:@"芭芭"] || [text containsString:@"农场"] || [text containsString:@"肥料"] || [text containsString:@"保护地"] || [text containsString:@"大富翁"] || [text containsString:@"物种"] || [text containsString:@"光盘"]) return 4; // 农场/保护地/物种
+    if ([text containsString:@"领奖励"] || [text containsString:@"寻宝"] || [text containsString:@"绿洲"] || [text containsString:@"摸鱼"] || [text containsString:@"签到"] || [text containsString:@"任务"]) return 5; // 任务
+    if ([text containsString:@"能量球"] || [text containsString:@"收取"] || [text containsString:@"能量雨"] || [text containsString:@"复活"] || [text containsString:@"浇水"] || [text containsString:@"真爱树"] || [text containsString:@"打地鼠"] || [text containsString:@"赠能"] || [text containsString:@"好友"]) return 1; // 森林
+    return 6; // 系统
+}
+
+static UIColor *afCategoryColor(NSInteger cat) {
+    switch (cat) {
+        case 1: return [UIColor colorWithRed:0.08 green:0.60 blue:0.24 alpha:1.0]; // 森林绿
+        case 2: return [UIColor colorWithRed:0.86 green:0.24 blue:0.27 alpha:1.0]; // 庄园红
+        case 3: return [UIColor colorWithRed:0.09 green:0.55 blue:0.86 alpha:1.0]; // 海洋蓝
+        case 4: return [UIColor colorWithRed:0.93 green:0.53 blue:0.09 alpha:1.0]; // 农场橙
+        case 5: return [UIColor colorWithRed:0.60 green:0.22 blue:0.82 alpha:1.0]; // 任务紫
+        default: return [UIColor colorWithRed:0.34 green:0.38 blue:0.43 alpha:1.0]; // 系统灰
+    }
+}
+
+static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
+    switch (cat) {
+        case 1: return afSymbolImage(@"leaf.fill", @"leaf.fill", size, UIImageSymbolWeightMedium);
+        case 2: return afSymbolImage(@"bird.fill", @"oval.portrait.fill", size, UIImageSymbolWeightMedium);
+        case 3: return afSymbolImage(@"water.waves", @"drop.circle.fill", size, UIImageSymbolWeightMedium);
+        case 4: return afSymbolImage(@"carrot.fill", @"leaf.circle.fill", size, UIImageSymbolWeightMedium);
+        case 5: return afSymbolImage(@"checklist", @"list.bullet.circle.fill", size, UIImageSymbolWeightMedium);
+        default: return afSymbolImage(@"gearshape.fill", @"gearshape.fill", size, UIImageSymbolWeightMedium);
+    }
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor colorWithRed:0.97 green:0.98 blue:0.99 alpha:1.0];
+    self.switchesExpanded = NO;
+    self.selectedCategory = 0;
 
     UIView *grabber = [[UIView alloc] init];
-    grabber.backgroundColor = [UIColor systemGray3Color];
-    grabber.layer.cornerRadius = 3;
+    grabber.backgroundColor = [UIColor systemGray4Color];
+    grabber.layer.cornerRadius = 2.5;
     grabber.translatesAutoresizingMaskIntoConstraints = NO;
 
-    UIView *titleIcon = [self iconWithName:@"leaf.fill" size:22];
-    titleIcon.translatesAutoresizingMaskIntoConstraints = NO;
-    UILabel *title = [[UILabel alloc] init];
-    title.text = @"收取记录";
-    title.font = [UIFont boldSystemFontOfSize:22];
-    title.textColor = [UIColor colorWithRed:0.09 green:0.23 blue:0.16 alpha:1.0];
-    title.translatesAutoresizingMaskIntoConstraints = NO;
+    // 1. 顶部左侧：今日 / 累计两行紧凑统计
+    self.todayLabel = [[UILabel alloc] init];
+    self.todayLabel.font = [UIFont monospacedDigitSystemFontOfSize:16 weight:UIFontWeightBold];
+    self.todayLabel.textColor = [UIColor colorWithRed:0.10 green:0.18 blue:0.14 alpha:1.0];
+    self.todayLabel.adjustsFontSizeToFitWidth = YES;
+    self.todayLabel.minimumScaleFactor = 0.78;
 
-    UIButton *changeLogButton = [self topBarButtonWithIcon:@"newspaper.fill" action:@selector(showChangeLog) accessibilityLabel:@"更新日志"];
-    UIButton *settingsButton = [self topBarButtonWithIcon:@"gearshape.fill" action:@selector(showSettings) accessibilityLabel:@"功能设置"];
-    UIButton *copyButton = [self topBarButtonWithIcon:@"doc.on.doc.fill" action:@selector(copyDiagnosticLogs:) accessibilityLabel:@"复制日志"];
+    self.totalLabel = [[UILabel alloc] init];
+    self.totalLabel.font = [UIFont monospacedDigitSystemFontOfSize:16 weight:UIFontWeightBold];
+    self.totalLabel.textColor = [UIColor colorWithRed:0.10 green:0.18 blue:0.14 alpha:1.0];
+    self.totalLabel.adjustsFontSizeToFitWidth = YES;
+    self.totalLabel.minimumScaleFactor = 0.78;
+
+    UIStackView *todayRow = [self compactStatRowWithIcon:@"sun.max.fill" label:self.todayLabel];
+    UIStackView *totalRow = [self compactStatRowWithIcon:@"chart.bar.fill" label:self.totalLabel];
+    UIStackView *leftStats = [[UIStackView alloc] initWithArrangedSubviews:@[todayRow, totalRow]];
+    leftStats.axis = UILayoutConstraintAxisVertical;
+    leftStats.spacing = 8;
+    leftStats.alignment = UIStackViewAlignmentLeading;
+    leftStats.translatesAutoresizingMaskIntoConstraints = NO;
+
+    // 2. 顶部右侧：5 个圆形工具按钮（清空 / 复制 / 浇水 / 刷新扫描 / 设置）
     UIButton *clearButton = [self topBarButtonWithIcon:@"trash.fill" action:@selector(clearLogs) accessibilityLabel:@"清空日志"];
+    UIButton *copyButton = [self topBarButtonWithIcon:@"doc.on.doc.fill" action:@selector(copyDiagnosticLogs:) accessibilityLabel:@"复制日志"];
+    UIButton *waterButton = [self topBarButtonWithIcon:@"drop.fill" action:@selector(showQuickWater) accessibilityLabel:@"好友浇水"];
+    UIButton *scanButton = [self topBarButtonWithIcon:@"arrow.clockwise" action:@selector(triggerQuickScan:) accessibilityLabel:@"立即扫描"];
+    UIButton *settingsButton = [self topBarButtonWithIcon:@"gearshape.fill" action:@selector(showSettings) accessibilityLabel:@"功能设置"];
+    UIStackView *rightButtons = [[UIStackView alloc] initWithArrangedSubviews:@[clearButton, copyButton, waterButton, scanButton, settingsButton]];
+    rightButtons.axis = UILayoutConstraintAxisHorizontal;
+    rightButtons.spacing = 6;
+    rightButtons.alignment = UIStackViewAlignmentCenter;
+    rightButtons.translatesAutoresizingMaskIntoConstraints = NO;
 
-    UIStackView *stats = [[UIStackView alloc] init];
-    stats.axis = UILayoutConstraintAxisHorizontal;
-    stats.distribution = UIStackViewDistributionFill;
-    stats.alignment = UIStackViewAlignmentCenter;
-    stats.translatesAutoresizingMaskIntoConstraints = NO;
-    self.todayLabel = [self statLabelWithPrefix:@"今日\n"];
-    self.totalLabel = [self statLabelWithPrefix:@"累计\n"];
-    UIStackView *todayStat = [self statWithIcon:@"tray.full.fill" label:self.todayLabel];
-    UIStackView *totalStat = [self statWithIcon:@"house.fill" label:self.totalLabel];
-    totalStat.layoutMargins = UIEdgeInsetsMake(0, 20, 0, 0);
-    totalStat.layoutMarginsRelativeArrangement = YES;
-    UIView *divider = [[UIView alloc] init];
-    divider.backgroundColor = [UIColor systemGray5Color];
-    [divider.widthAnchor constraintEqualToConstant:1].active = YES;
-    [divider.heightAnchor constraintEqualToConstant:44].active = YES;
-    [stats addArrangedSubview:todayStat];
-    [stats addArrangedSubview:divider];
-    [stats addArrangedSubview:totalStat];
-    [todayStat.widthAnchor constraintEqualToAnchor:totalStat.widthAnchor].active = YES;
+    // 3. 居中版本号按钮（点击可查看更新日志）
+    UIButton *versionButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    versionButton.translatesAutoresizingMaskIntoConstraints = NO;
+#if ENABLE_RAIN_CANVAS_PROBE
+    NSString *verTitle = @"当前版本：v3.3.1 能量雨画布探针版";
+#elif ENABLE_PROBE_LOGS
+    NSString *verTitle = @"当前版本：v3.3.1 能量雨探针版";
+#else
+    NSString *verTitle = @"当前版本：知遥专属版 · v3.3.1";
+#endif
+    [versionButton setTitle:verTitle forState:UIControlStateNormal];
+    [versionButton setTitleColor:[UIColor systemGrayColor] forState:UIControlStateNormal];
+    versionButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    UIImage *vBadge = afSymbolImage(@"checkmark.seal.fill", @"info.circle.fill", 11, UIImageSymbolWeightMedium);
+    [versionButton setImage:vBadge forState:UIControlStateNormal];
+    versionButton.tintColor = [UIColor systemGray2Color];
+    versionButton.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
+    versionButton.imageEdgeInsets = UIEdgeInsetsMake(0, 4, 0, -4);
+    [versionButton addTarget:self action:@selector(showChangeLog) forControlEvents:UIControlEventTouchUpInside];
 
+    // 4. 可折叠「常用开关」胶囊栏
+    UIButton *toggleCapsule = [UIButton buttonWithType:UIButtonTypeCustom];
+    toggleCapsule.backgroundColor = UIColor.whiteColor;
+    toggleCapsule.layer.cornerRadius = 19;
+    toggleCapsule.layer.borderWidth = 1;
+    toggleCapsule.layer.borderColor = [UIColor colorWithRed:0.88 green:0.91 blue:0.90 alpha:1.0].CGColor;
+    toggleCapsule.translatesAutoresizingMaskIntoConstraints = NO;
+    [toggleCapsule addTarget:self action:@selector(toggleSwitchesPanel) forControlEvents:UIControlEventTouchUpInside];
+
+    UIView *leftLine = [[UIView alloc] init];
+    leftLine.backgroundColor = [UIColor colorWithRed:0.32 green:0.80 blue:0.46 alpha:0.85];
+    leftLine.layer.cornerRadius = 1;
+    leftLine.userInteractionEnabled = NO;
+    leftLine.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIView *rightLine = [[UIView alloc] init];
+    rightLine.backgroundColor = [UIColor colorWithRed:0.32 green:0.80 blue:0.46 alpha:0.85];
+    rightLine.layer.cornerRadius = 1;
+    rightLine.userInteractionEnabled = NO;
+    rightLine.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILabel *toggleLabel = [[UILabel alloc] init];
+    toggleLabel.text = @"▼  常用开关  ▼";
+    toggleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    toggleLabel.textColor = [UIColor colorWithRed:0.07 green:0.34 blue:0.18 alpha:1.0];
+    toggleLabel.userInteractionEnabled = NO;
+    toggleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.switchToggleLabel = toggleLabel;
+
+    [toggleCapsule addSubview:leftLine];
+    [toggleCapsule addSubview:toggleLabel];
+    [toggleCapsule addSubview:rightLine];
+    [NSLayoutConstraint activateConstraints:@[
+        [toggleCapsule.heightAnchor constraintEqualToConstant:38],
+        [toggleLabel.centerXAnchor constraintEqualToAnchor:toggleCapsule.centerXAnchor],
+        [toggleLabel.centerYAnchor constraintEqualToAnchor:toggleCapsule.centerYAnchor],
+        [leftLine.leadingAnchor constraintEqualToAnchor:toggleCapsule.leadingAnchor constant:16],
+        [leftLine.trailingAnchor constraintEqualToAnchor:toggleLabel.leadingAnchor constant:-12],
+        [leftLine.centerYAnchor constraintEqualToAnchor:toggleCapsule.centerYAnchor],
+        [leftLine.heightAnchor constraintEqualToConstant:2],
+        [rightLine.leadingAnchor constraintEqualToAnchor:toggleLabel.trailingAnchor constant:12],
+        [rightLine.trailingAnchor constraintEqualToAnchor:toggleCapsule.trailingAnchor constant:-16],
+        [rightLine.centerYAnchor constraintEqualToAnchor:toggleCapsule.centerYAnchor],
+        [rightLine.heightAnchor constraintEqualToConstant:2],
+    ]];
+
+    // 5. 可折叠的常用开关卡片（保留全部核心开关）
     UIView *autoIcon = [self iconWithName:@"bag.fill" size:24];
     UILabel *autoLabel = [[UILabel alloc] init];
     autoLabel.text = @"自动收取";
-    autoLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    autoLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     autoLabel.textColor = UIColor.labelColor;
     UILabel *autoDetail = [[UILabel alloc] init];
     autoDetail.text = @"智能扫描成熟能量并自动拾取";
-    autoDetail.font = [UIFont systemFontOfSize:12];
+    autoDetail.font = [UIFont systemFontOfSize:11.5];
     autoDetail.textColor = UIColor.secondaryLabelColor;
-    autoDetail.adjustsFontSizeToFitWidth = YES;
-    autoDetail.minimumScaleFactor = 0.8;
     UIStackView *autoText = [[UIStackView alloc] initWithArrangedSubviews:@[autoLabel, autoDetail]];
-    autoText.axis = UILayoutConstraintAxisVertical;
-    autoText.spacing = 3;
+    autoText.axis = UILayoutConstraintAxisVertical; autoText.spacing = 2;
     UISwitch *autoSwitch = [[UISwitch alloc] init];
     autoSwitch.on = ((AntForestManager *)[AntForestManager sharedInstance]).enableAutoCollect;
     [autoSwitch addTarget:self action:@selector(toggleAutoCollect:) forControlEvents:UIControlEventValueChanged];
     UIStackView *autoLeading = [[UIStackView alloc] initWithArrangedSubviews:@[autoIcon, autoText]];
-    autoLeading.spacing = 10;
-    autoLeading.alignment = UIStackViewAlignmentCenter;
+    autoLeading.spacing = 10; autoLeading.alignment = UIStackViewAlignmentCenter;
     self.statusLabel = [[UILabel alloc] init];
     self.statusLabel.text = autoSwitch.on ? @"运行中" : @"已关闭";
-    self.statusLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    self.statusLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
     self.statusLabel.textColor = [UIColor secondaryLabelColor];
     UIStackView *autoTrailing = [[UIStackView alloc] initWithArrangedSubviews:@[autoSwitch, self.statusLabel]];
-    autoTrailing.axis = UILayoutConstraintAxisVertical;
-    autoTrailing.alignment = UIStackViewAlignmentCenter;
-    autoTrailing.spacing = 2;
+    autoTrailing.axis = UILayoutConstraintAxisVertical; autoTrailing.alignment = UIStackViewAlignmentCenter; autoTrailing.spacing = 2;
     [autoTrailing.widthAnchor constraintEqualToConstant:51].active = YES;
     UIStackView *autoRow = [[UIStackView alloc] initWithArrangedSubviews:@[autoLeading, autoTrailing]];
-    autoRow.alignment = UIStackViewAlignmentCenter;
-    autoRow.distribution = UIStackViewDistributionEqualSpacing;
-    autoRow.translatesAutoresizingMaskIntoConstraints = NO;
+    autoRow.alignment = UIStackViewAlignmentCenter; autoRow.distribution = UIStackViewDistributionEqualSpacing; autoRow.translatesAutoresizingMaskIntoConstraints = NO;
 
     UIView *selfIcon = [self iconWithName:@"person.fill" size:24];
     UILabel *selfLabel = [[UILabel alloc] init];
     selfLabel.text = @"收取自己能量";
-    selfLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    selfLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     selfLabel.textColor = UIColor.labelColor;
     UILabel *selfDetail = [[UILabel alloc] init];
     selfDetail.text = @"优先收取本人森林产生的成熟能量";
-    selfDetail.font = [UIFont systemFontOfSize:12];
+    selfDetail.font = [UIFont systemFontOfSize:11.5];
     selfDetail.textColor = UIColor.secondaryLabelColor;
-    selfDetail.adjustsFontSizeToFitWidth = YES;
-    selfDetail.minimumScaleFactor = 0.8;
     UIStackView *selfText = [[UIStackView alloc] initWithArrangedSubviews:@[selfLabel, selfDetail]];
-    selfText.axis = UILayoutConstraintAxisVertical;
-    selfText.spacing = 3;
+    selfText.axis = UILayoutConstraintAxisVertical; selfText.spacing = 2;
     UISwitch *selfSwitch = [[UISwitch alloc] init];
     selfSwitch.on = [AntForestManager sharedInstance].enableSelfCollect;
     [selfSwitch addTarget:self action:@selector(toggleSelfCollect:) forControlEvents:UIControlEventValueChanged];
@@ -2783,7 +2888,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UIView *rainIcon = [self iconWithName:@"cloud.rain.fill" size:24];
     UILabel *rainLabel = [[UILabel alloc] init];
     rainLabel.text = @"自动能量雨";
-    rainLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    rainLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     rainLabel.textColor = UIColor.labelColor;
     UILabel *rainDetail = [[UILabel alloc] init];
     rainDetail.text = @"首页后台满分收能量雨（设置页指定赠好友）";
@@ -2791,26 +2896,21 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     rainDetail.textColor = UIColor.secondaryLabelColor;
     rainDetail.numberOfLines = 0;
     UIStackView *rainText = [[UIStackView alloc] initWithArrangedSubviews:@[rainLabel, rainDetail]];
-    rainText.axis = UILayoutConstraintAxisVertical;
-    rainText.spacing = 2;
+    rainText.axis = UILayoutConstraintAxisVertical; rainText.spacing = 2;
     UISwitch *rainSwitch = [[UISwitch alloc] init];
     rainSwitch.on = ((AntForestManager *)[AntForestManager sharedInstance]).enableAutoRain;
     [rainSwitch addTarget:self action:@selector(toggleAutoRain:) forControlEvents:UIControlEventValueChanged];
     [rainSwitch setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [rainSwitch setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView *rainLeading = [[UIStackView alloc] initWithArrangedSubviews:@[rainIcon, rainText]];
-    rainLeading.spacing = 10;
-    rainLeading.alignment = UIStackViewAlignmentCenter;
+    rainLeading.spacing = 10; rainLeading.alignment = UIStackViewAlignmentCenter;
     UIStackView *rainRow = [[UIStackView alloc] initWithArrangedSubviews:@[rainLeading, rainSwitch]];
-    rainRow.alignment = UIStackViewAlignmentCenter;
-    rainRow.distribution = UIStackViewDistributionFill;
-    rainRow.spacing = 10;
-    rainRow.translatesAutoresizingMaskIntoConstraints = NO;
+    rainRow.alignment = UIStackViewAlignmentCenter; rainRow.distribution = UIStackViewDistributionFill; rainRow.spacing = 10; rainRow.translatesAutoresizingMaskIntoConstraints = NO;
 
     UIView *loopIcon = [self iconWithName:@"clock.arrow.circlepath" size:24];
     UILabel *loopLabel = [[UILabel alloc] init];
     loopLabel.text = @"后台循环";
-    loopLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    loopLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     loopLabel.textColor = UIColor.labelColor;
     UILabel *loopDetail = [[UILabel alloc] init];
     loopDetail.text = @"每隔设定分钟自动巡检收能量、照看庄园与任务";
@@ -2818,11 +2918,10 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     loopDetail.textColor = UIColor.secondaryLabelColor;
     loopDetail.numberOfLines = 0;
     UIStackView *loopText = [[UIStackView alloc] initWithArrangedSubviews:@[loopLabel, loopDetail]];
-    loopText.axis = UILayoutConstraintAxisVertical;
-    loopText.spacing = 2;
+    loopText.axis = UILayoutConstraintAxisVertical; loopText.spacing = 2;
     UIButton *intervalButton = [UIButton buttonWithType:UIButtonTypeSystem];
     intervalButton.layer.borderWidth = 1; intervalButton.layer.borderColor = UIColor.systemGray5Color.CGColor; intervalButton.layer.cornerRadius = 10;
-    intervalButton.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    intervalButton.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
     [intervalButton addTarget:self action:@selector(showIntervalSettings) forControlEvents:UIControlEventTouchUpInside];
     self.intervalButton = intervalButton;
     [self updateIntervalLabel];
@@ -2831,7 +2930,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [loopSwitch addTarget:self action:@selector(toggleBackgroundLoop:) forControlEvents:UIControlEventValueChanged];
     UIStackView *loopLeading = [[UIStackView alloc] initWithArrangedSubviews:@[loopIcon, loopText]];
     loopLeading.spacing = 10; loopLeading.alignment = UIStackViewAlignmentCenter;
-    [intervalButton.widthAnchor constraintEqualToConstant:70].active = YES;
+    [intervalButton.widthAnchor constraintEqualToConstant:66].active = YES;
     UIStackView *loopControls = [[UIStackView alloc] initWithArrangedSubviews:@[intervalButton, loopSwitch]];
     loopControls.spacing = 8; loopControls.alignment = UIStackViewAlignmentCenter;
     [loopControls setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -2839,118 +2938,242 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UIStackView *loopRow = [[UIStackView alloc] initWithArrangedSubviews:@[loopLeading, loopControls]];
     loopRow.alignment = UIStackViewAlignmentCenter; loopRow.distribution = UIStackViewDistributionFill; loopRow.spacing = 10; loopRow.translatesAutoresizingMaskIntoConstraints = NO;
 
-    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
-    self.tableView.dataSource = self;
-    self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.estimatedRowHeight = 60;
-    self.tableView.backgroundColor = [UIColor clearColor];
-    self.tableView.separatorColor = [UIColor systemGray5Color];
-    self.tableView.separatorInset = UIEdgeInsetsMake(0, 20, 0, 20);
-    self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
-
     UIView *card = [[UIView alloc] init];
     card.backgroundColor = [UIColor whiteColor];
-    card.layer.cornerRadius = 20;
+    card.layer.cornerRadius = 18;
     card.layer.borderWidth = 1;
     card.layer.borderColor = [UIColor systemGray5Color].CGColor;
     card.translatesAutoresizingMaskIntoConstraints = NO;
+    card.hidden = YES;
+    self.switchCard = card;
     UIView *divider0 = [[UIView alloc] init]; divider0.backgroundColor = UIColor.systemGray5Color; divider0.translatesAutoresizingMaskIntoConstraints = NO;
     UIView *divider1 = [[UIView alloc] init]; divider1.backgroundColor = UIColor.systemGray5Color; divider1.translatesAutoresizingMaskIntoConstraints = NO;
     UIView *divider2 = [[UIView alloc] init]; divider2.backgroundColor = UIColor.systemGray5Color; divider2.translatesAutoresizingMaskIntoConstraints = NO;
-
-    [self.view addSubview:grabber];
-    UILabel *versionLabel = [[UILabel alloc] init];
-#if ENABLE_RAIN_CANVAS_PROBE
-    versionLabel.text = @"当前版本：v3.3.1 能量雨画布探针版";
-#elif ENABLE_PROBE_LOGS
-    versionLabel.text = @"当前版本：v3.3.1 能量雨探针版";
-#else
-    versionLabel.text = @"当前版本：v3.3.1 知遥专属版";
-#endif
-    versionLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
-    versionLabel.textColor = [UIColor systemGray2Color];
-    versionLabel.textAlignment = NSTextAlignmentCenter;
-    versionLabel.translatesAutoresizingMaskIntoConstraints = NO;
-
-    [self.view addSubview:titleIcon];
-    [self.view addSubview:title];
-    [self.view addSubview:changeLogButton];
-    [self.view addSubview:settingsButton];
-    [self.view addSubview:copyButton];
-    [self.view addSubview:clearButton];
-    [self.view addSubview:stats];
-    [self.view addSubview:card];
-    [self.view addSubview:self.tableView];
-    [self.view addSubview:versionLabel];
     [card addSubview:autoRow];
     [card addSubview:selfRow];
     [card addSubview:rainRow];
     [card addSubview:loopRow];
     [card addSubview:divider0]; [card addSubview:divider1]; [card addSubview:divider2];
     [NSLayoutConstraint activateConstraints:@[
-        [grabber.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:10],
-        [grabber.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [grabber.widthAnchor constraintEqualToConstant:44], [grabber.heightAnchor constraintEqualToConstant:6],
-        [titleIcon.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:24],
-        [titleIcon.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
-        [titleIcon.widthAnchor constraintEqualToConstant:30], [titleIcon.heightAnchor constraintEqualToConstant:30],
-        [title.topAnchor constraintEqualToAnchor:grabber.bottomAnchor constant:12],
-        [title.leadingAnchor constraintEqualToAnchor:titleIcon.trailingAnchor constant:10],
-        [title.trailingAnchor constraintLessThanOrEqualToAnchor:changeLogButton.leadingAnchor constant:-10],
-        [changeLogButton.trailingAnchor constraintEqualToAnchor:settingsButton.leadingAnchor constant:-8],
-        [changeLogButton.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
-        [settingsButton.trailingAnchor constraintEqualToAnchor:copyButton.leadingAnchor constant:-8],
-        [settingsButton.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
-        [copyButton.trailingAnchor constraintEqualToAnchor:clearButton.leadingAnchor constant:-8],
-        [copyButton.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
-        [clearButton.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-20],
-        [clearButton.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
-        [stats.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:12],
-        [stats.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:24],
-        [stats.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-24],
-        [card.topAnchor constraintEqualToAnchor:stats.bottomAnchor constant:12],
-        [card.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
-        [card.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
-        
         [autoRow.topAnchor constraintEqualToAnchor:card.topAnchor constant:10],
-        [autoRow.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16],
-        [autoRow.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
-        [autoLeading.trailingAnchor constraintLessThanOrEqualToAnchor:autoTrailing.leadingAnchor constant:-10],
-        
+        [autoRow.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
+        [autoRow.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],
+        [autoLeading.trailingAnchor constraintLessThanOrEqualToAnchor:autoTrailing.leadingAnchor constant:-8],
         [selfRow.topAnchor constraintEqualToAnchor:autoRow.bottomAnchor constant:10],
-        [selfRow.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16],
-        [selfRow.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
-        [selfLeading.trailingAnchor constraintLessThanOrEqualToAnchor:selfSwitch.leadingAnchor constant:-10],
-        
+        [selfRow.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
+        [selfRow.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],
+        [selfLeading.trailingAnchor constraintLessThanOrEqualToAnchor:selfSwitch.leadingAnchor constant:-8],
         [divider0.topAnchor constraintEqualToAnchor:selfRow.topAnchor constant:-5],
-        [divider0.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [divider0.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [divider0.heightAnchor constraintEqualToConstant:1],
-        
+        [divider0.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14], [divider0.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14], [divider0.heightAnchor constraintEqualToConstant:1],
         [rainRow.topAnchor constraintEqualToAnchor:selfRow.bottomAnchor constant:10],
-        [rainRow.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16],
-        [rainRow.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
-        [rainLeading.trailingAnchor constraintLessThanOrEqualToAnchor:rainSwitch.leadingAnchor constant:-10],
-        
+        [rainRow.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
+        [rainRow.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],
+        [rainLeading.trailingAnchor constraintLessThanOrEqualToAnchor:rainSwitch.leadingAnchor constant:-8],
         [divider1.topAnchor constraintEqualToAnchor:rainRow.topAnchor constant:-5],
-        [divider1.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [divider1.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [divider1.heightAnchor constraintEqualToConstant:1],
-        
+        [divider1.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14], [divider1.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14], [divider1.heightAnchor constraintEqualToConstant:1],
         [loopRow.topAnchor constraintEqualToAnchor:rainRow.bottomAnchor constant:10],
-        [loopRow.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16],
-        [loopRow.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
-        [loopLeading.trailingAnchor constraintLessThanOrEqualToAnchor:loopControls.leadingAnchor constant:-10],
-        
+        [loopRow.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
+        [loopRow.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],
+        [loopLeading.trailingAnchor constraintLessThanOrEqualToAnchor:loopControls.leadingAnchor constant:-8],
         [divider2.topAnchor constraintEqualToAnchor:loopRow.topAnchor constant:-5],
-        [divider2.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [divider2.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [divider2.heightAnchor constraintEqualToConstant:1],
-        
+        [divider2.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14], [divider2.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14], [divider2.heightAnchor constraintEqualToConstant:1],
         [card.bottomAnchor constraintEqualToAnchor:loopRow.bottomAnchor constant:10],
-        [self.tableView.topAnchor constraintEqualToAnchor:card.bottomAnchor constant:8],
-        [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
-        [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
-        [self.tableView.bottomAnchor constraintEqualToAnchor:versionLabel.topAnchor constant:-6],
-        [versionLabel.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [versionLabel.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-4],
     ]];
+
+    // 6. 6 个彩色圆角模块分类筛选卡（森林 / 庄园 / 海洋 / 农场 / 任务 / 系统）
+    NSArray<NSString *> *catTitles = @[@"森林", @"庄园", @"海洋", @"农场", @"任务", @"系统"];
+    NSMutableArray<UIButton *> *catBtns = [NSMutableArray array];
+    UIStackView *categoryBar = [[UIStackView alloc] init];
+    categoryBar.axis = UILayoutConstraintAxisHorizontal;
+    categoryBar.distribution = UIStackViewDistributionFillEqually;
+    categoryBar.spacing = 6;
+    categoryBar.translatesAutoresizingMaskIntoConstraints = NO;
+    for (NSInteger i = 0; i < (NSInteger)catTitles.count; i++) {
+        NSInteger cat = i + 1;
+        UIButton *btn = [self categoryTileWithCategory:cat title:catTitles[i]];
+        [catBtns addObject:btn];
+        [categoryBar addArrangedSubview:btn];
+    }
+    self.categoryButtons = catBtns;
+
+    // 中部垂直容器（胶囊 + 可折叠开关卡 + 6 分类卡片），折叠展开自动流畅挤压列表
+    UIStackView *middleStack = [[UIStackView alloc] initWithArrangedSubviews:@[toggleCapsule, card, categoryBar]];
+    middleStack.axis = UILayoutConstraintAxisVertical;
+    middleStack.spacing = 10;
+    middleStack.translatesAutoresizingMaskIntoConstraints = NO;
+
+    // 7. 序号 + 彩色图标日志列表
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    self.tableView.dataSource = self;
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight = 52;
+    self.tableView.backgroundColor = [UIColor clearColor];
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
+
+    [self.view addSubview:grabber];
+    [self.view addSubview:leftStats];
+    [self.view addSubview:rightButtons];
+    [self.view addSubview:versionButton];
+    [self.view addSubview:middleStack];
+    [self.view addSubview:self.tableView];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [grabber.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:8],
+        [grabber.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [grabber.widthAnchor constraintEqualToConstant:40],
+        [grabber.heightAnchor constraintEqualToConstant:5],
+
+        [leftStats.topAnchor constraintEqualToAnchor:grabber.bottomAnchor constant:12],
+        [leftStats.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
+        [leftStats.trailingAnchor constraintLessThanOrEqualToAnchor:rightButtons.leadingAnchor constant:-8],
+
+        [rightButtons.centerYAnchor constraintEqualToAnchor:leftStats.centerYAnchor],
+        [rightButtons.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
+
+        [versionButton.topAnchor constraintEqualToAnchor:leftStats.bottomAnchor constant:10],
+        [versionButton.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [versionButton.heightAnchor constraintEqualToConstant:20],
+
+        [middleStack.topAnchor constraintEqualToAnchor:versionButton.bottomAnchor constant:8],
+        [middleStack.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14],
+        [middleStack.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
+        [categoryBar.heightAnchor constraintEqualToConstant:62],
+
+        [self.tableView.topAnchor constraintEqualToAnchor:middleStack.bottomAnchor constant:10],
+        [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:6],
+        [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-10],
+        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-4],
+    ]];
+
+    [self updateCategorySelectionStyles];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onLogUpdated) name:@"LogUpdated" object:nil];
     [self refresh];
+}
+
+- (UIStackView *)compactStatRowWithIcon:(NSString *)iconName label:(UILabel *)label {
+    UIView *badge = [[UIView alloc] init];
+    badge.backgroundColor = [UIColor colorWithRed:0.08 green:0.34 blue:0.19 alpha:0.10];
+    badge.layer.cornerRadius = 15;
+    badge.translatesAutoresizingMaskIntoConstraints = NO;
+    [badge.widthAnchor constraintEqualToConstant:30].active = YES;
+    [badge.heightAnchor constraintEqualToConstant:30].active = YES;
+
+    UIImageView *iv = [[UIImageView alloc] initWithImage:afSymbolImage(iconName, @"leaf.fill", 14, UIImageSymbolWeightSemibold)];
+    iv.tintColor = [UIColor colorWithRed:0.07 green:0.32 blue:0.18 alpha:1.0];
+    iv.contentMode = UIViewContentModeScaleAspectFit;
+    iv.translatesAutoresizingMaskIntoConstraints = NO;
+    [badge addSubview:iv];
+    [NSLayoutConstraint activateConstraints:@[
+        [iv.centerXAnchor constraintEqualToAnchor:badge.centerXAnchor],
+        [iv.centerYAnchor constraintEqualToAnchor:badge.centerYAnchor],
+        [iv.widthAnchor constraintEqualToConstant:16],
+        [iv.heightAnchor constraintEqualToConstant:16],
+    ]];
+
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[badge, label]];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.spacing = 8;
+    row.alignment = UIStackViewAlignmentCenter;
+    return row;
+}
+
+- (UIButton *)categoryTileWithCategory:(NSInteger)cat title:(NSString *)title {
+    UIColor *color = afCategoryColor(cat);
+    UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
+    btn.tag = cat;
+    btn.layer.cornerRadius = 14;
+    btn.layer.borderWidth = 1;
+    btn.backgroundColor = [color colorWithAlphaComponent:0.07];
+    btn.layer.borderColor = [color colorWithAlphaComponent:0.24].CGColor;
+    [btn addTarget:self action:@selector(onCategoryTapped:) forControlEvents:UIControlEventTouchUpInside];
+
+    UIImageView *iv = [[UIImageView alloc] initWithImage:afCategoryIcon(cat, 20)];
+    iv.tintColor = color;
+    iv.contentMode = UIViewContentModeScaleAspectFit;
+    iv.userInteractionEnabled = NO;
+    iv.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILabel *lbl = [[UILabel alloc] init];
+    lbl.text = title;
+    lbl.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightMedium];
+    lbl.textColor = color;
+    lbl.textAlignment = NSTextAlignmentCenter;
+    lbl.userInteractionEnabled = NO;
+    lbl.translatesAutoresizingMaskIntoConstraints = NO;
+
+    [btn addSubview:iv];
+    [btn addSubview:lbl];
+    [NSLayoutConstraint activateConstraints:@[
+        [iv.centerXAnchor constraintEqualToAnchor:btn.centerXAnchor],
+        [iv.topAnchor constraintEqualToAnchor:btn.topAnchor constant:10],
+        [iv.widthAnchor constraintEqualToConstant:24],
+        [iv.heightAnchor constraintEqualToConstant:24],
+        [lbl.topAnchor constraintEqualToAnchor:iv.bottomAnchor constant:5],
+        [lbl.centerXAnchor constraintEqualToAnchor:btn.centerXAnchor],
+    ]];
+    return btn;
+}
+
+- (void)onCategoryTapped:(UIButton *)sender {
+    NSInteger cat = sender.tag;
+    self.selectedCategory = (self.selectedCategory == cat) ? 0 : cat;
+    [self updateCategorySelectionStyles];
+    [self rebuildFilteredEntries];
+    [self.tableView reloadData];
+}
+
+- (void)updateCategorySelectionStyles {
+    for (UIButton *btn in self.categoryButtons) {
+        UIColor *color = afCategoryColor(btn.tag);
+        BOOL selected = (self.selectedCategory == btn.tag);
+        btn.backgroundColor = [color colorWithAlphaComponent:selected ? 0.18 : 0.06];
+        btn.layer.borderWidth = selected ? 1.8 : 1.0;
+        btn.layer.borderColor = [color colorWithAlphaComponent:selected ? 0.85 : 0.22].CGColor;
+    }
+}
+
+- (void)toggleSwitchesPanel {
+    self.switchesExpanded = !self.switchesExpanded;
+    self.switchToggleLabel.text = self.switchesExpanded ? @"▲  常用开关  ▲" : @"▼  常用开关  ▼";
+    [UIView animateWithDuration:0.22 animations:^{
+        self.switchCard.hidden = !self.switchesExpanded;
+        [self.view layoutIfNeeded];
+    }];
+}
+
+- (void)showQuickWater {
+    AntForestWaterPanel *water = [[AntForestWaterPanel alloc] init];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:water];
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)triggerQuickScan:(UIButton *)sender {
+    [UIView animateWithDuration:0.35 animations:^{
+        sender.transform = CGAffineTransformMakeRotation(M_PI);
+    } completion:^(__unused BOOL finished) {
+        sender.transform = CGAffineTransformIdentity;
+    }];
+    AntForestManager *manager = AntForestManager.sharedInstance;
+    if (manager.jsBridge && !manager.isScanRunning) {
+        [manager autoCollectBubbles];
+    }
+    [self refresh];
+}
+
+- (void)rebuildFilteredEntries {
+    NSArray *logs = ((AntForestManager *)[AntForestManager sharedInstance]).logRecord;
+    NSMutableArray<NSArray *> *result = [NSMutableArray array];
+    NSInteger total = (NSInteger)logs.count;
+    for (NSInteger i = total - 1; i >= 0; i--) {
+        NSString *raw = [logs[i] isKindOfClass:NSString.class] ? logs[i] : [logs[i] description];
+        if (self.selectedCategory != 0 && afLogCategoryForText(raw) != self.selectedCategory) {
+            continue;
+        }
+        [result addObject:@[@(i + 1), raw ?: @""]];
+    }
+    self.filteredEntries = result;
 }
 
 - (UIView *)iconWithName:(NSString *)name size:(CGFloat)size {
@@ -2975,34 +3198,16 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightSemibold];
     UIImage *img = [UIImage systemImageNamed:iconName withConfiguration:config];
     [btn setImage:img forState:UIControlStateNormal];
-    btn.tintColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
-    btn.backgroundColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:0.08];
-    btn.layer.cornerRadius = 17;
+    btn.tintColor = [UIColor colorWithRed:0.07 green:0.32 blue:0.18 alpha:1.0];
+    btn.backgroundColor = [UIColor colorWithRed:0.08 green:0.34 blue:0.19 alpha:0.10];
+    btn.layer.cornerRadius = 17.5;
     btn.layer.masksToBounds = YES;
     btn.accessibilityLabel = label;
     if (action) [btn addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     btn.translatesAutoresizingMaskIntoConstraints = NO;
-    [btn.widthAnchor constraintEqualToConstant:34].active = YES;
-    [btn.heightAnchor constraintEqualToConstant:34].active = YES;
+    [btn.widthAnchor constraintEqualToConstant:35].active = YES;
+    [btn.heightAnchor constraintEqualToConstant:35].active = YES;
     return btn;
-}
-
-- (UILabel *)statLabelWithPrefix:(NSString *)prefix {
-    UILabel *label = [[UILabel alloc] init];
-    label.numberOfLines = 2;
-    label.font = [UIFont monospacedDigitSystemFontOfSize:18 weight:UIFontWeightBold];
-    label.adjustsFontSizeToFitWidth = YES;
-    label.minimumScaleFactor = 0.72;
-    label.textColor = [UIColor colorWithRed:0.09 green:0.23 blue:0.16 alpha:1.0];
-    return label;
-}
-
-- (UIStackView *)statWithIcon:(NSString *)icon label:(UILabel *)label {
-    UIView *badge = [self iconWithName:icon size:24];
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[badge, label]];
-    stack.spacing = 8;
-    stack.alignment = UIStackViewAlignmentCenter;
-    return stack;
 }
 
 - (void)onLogUpdated {
@@ -3013,12 +3218,13 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 - (void)refresh {
     AntForestManager *manager = [AntForestManager sharedInstance];
     [manager checkAndResetTodayEnergyIfNeeded];
-    self.todayLabel.text = [NSString stringWithFormat:@"今日\n%ld g", (long)manager.todayCollectedEnergy];
+    self.todayLabel.text = [NSString stringWithFormat:@"今日：%ldg", (long)manager.todayCollectedEnergy];
     if (manager.totalCollectedEnergy >= 1000) {
-        self.totalLabel.text = [NSString stringWithFormat:@"累计\n%.2f kg", manager.totalCollectedEnergy / 1000.0];
+        self.totalLabel.text = [NSString stringWithFormat:@"累计：%.2fkg", manager.totalCollectedEnergy / 1000.0];
     } else {
-        self.totalLabel.text = [NSString stringWithFormat:@"累计\n%ld g", (long)manager.totalCollectedEnergy];
+        self.totalLabel.text = [NSString stringWithFormat:@"累计：%ldg", (long)manager.totalCollectedEnergy];
     }
+    [self rebuildFilteredEntries];
     [self.tableView reloadData];
 }
 
@@ -3162,45 +3368,98 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return ((AntForestManager *)[AntForestManager sharedInstance]).logRecord.count;
+    return self.filteredEntries.count;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    static NSString *identifier = @"LogCell";
+    static NSString *identifier = @"LogCellV2";
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
+    UILabel *seqLabel;
     UIImageView *icon;
-    UILabel *label;
+    UILabel *timeLabel;
+    UILabel *bodyLabel;
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"checkmark.circle.fill"]];
-        icon.tag = 1;
-        icon.tintColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+        cell.backgroundColor = [UIColor clearColor];
+
+        seqLabel = [[UILabel alloc] init];
+        seqLabel.tag = 10;
+        seqLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
+        seqLabel.textColor = [UIColor systemGrayColor];
+        seqLabel.textAlignment = NSTextAlignmentRight;
+        seqLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+        icon = [[UIImageView alloc] init];
+        icon.tag = 11;
+        icon.contentMode = UIViewContentModeScaleAspectFit;
         icon.translatesAutoresizingMaskIntoConstraints = NO;
-        label = [[UILabel alloc] init];
-        label.tag = 2;
-        label.font = [UIFont systemFontOfSize:14];
-        label.numberOfLines = 0;
-        label.lineBreakMode = NSLineBreakByWordWrapping;
-        label.translatesAutoresizingMaskIntoConstraints = NO;
+
+        timeLabel = [[UILabel alloc] init];
+        timeLabel.tag = 12;
+        timeLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightRegular];
+        timeLabel.textColor = [UIColor systemGrayColor];
+        timeLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+        bodyLabel = [[UILabel alloc] init];
+        bodyLabel.tag = 13;
+        bodyLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
+        bodyLabel.textColor = [UIColor colorWithRed:0.12 green:0.14 blue:0.16 alpha:1.0];
+        bodyLabel.numberOfLines = 0;
+        bodyLabel.lineBreakMode = NSLineBreakByWordWrapping;
+        bodyLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+        [cell.contentView addSubview:seqLabel];
         [cell.contentView addSubview:icon];
-        [cell.contentView addSubview:label];
+        [cell.contentView addSubview:timeLabel];
+        [cell.contentView addSubview:bodyLabel];
         [NSLayoutConstraint activateConstraints:@[
-            [icon.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:20],
+            [seqLabel.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:4],
+            [seqLabel.centerYAnchor constraintEqualToAnchor:icon.centerYAnchor],
+            [seqLabel.widthAnchor constraintEqualToConstant:34],
+
+            [icon.leadingAnchor constraintEqualToAnchor:seqLabel.trailingAnchor constant:8],
             [icon.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
-            [icon.widthAnchor constraintEqualToConstant:24], [icon.heightAnchor constraintEqualToConstant:24],
-            [label.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:12],
-            [label.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:8],
-            [label.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-20],
-            [label.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-8],
+            [icon.widthAnchor constraintEqualToConstant:22],
+            [icon.heightAnchor constraintEqualToConstant:22],
+
+            [timeLabel.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:10],
+            [timeLabel.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:7],
+            [timeLabel.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-6],
+
+            [bodyLabel.leadingAnchor constraintEqualToAnchor:timeLabel.leadingAnchor],
+            [bodyLabel.topAnchor constraintEqualToAnchor:timeLabel.bottomAnchor constant:2],
+            [bodyLabel.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-6],
+            [bodyLabel.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-7],
         ]];
     } else {
-        icon = [cell.contentView viewWithTag:1];
-        label = [cell.contentView viewWithTag:2];
+        seqLabel = [cell.contentView viewWithTag:10];
+        icon = [cell.contentView viewWithTag:11];
+        timeLabel = [cell.contentView viewWithTag:12];
+        bodyLabel = [cell.contentView viewWithTag:13];
     }
-    NSArray *logs = ((AntForestManager *)[AntForestManager sharedInstance]).logRecord;
-    label.text = logs[logs.count - indexPath.row - 1];
-    cell.backgroundColor = [UIColor clearColor];
+
+    NSArray *entry = self.filteredEntries[indexPath.row];
+    NSInteger seq = [entry[0] integerValue];
+    NSString *raw = entry[1];
+    seqLabel.text = [NSString stringWithFormat:@"%ld", (long)seq];
+
+    NSString *timeStr = @"";
+    NSString *bodyStr = raw;
+    NSRange nl = [raw rangeOfString:@"\n"];
+    if (nl.location != NSNotFound) {
+        timeStr = [raw substringToIndex:nl.location];
+        bodyStr = [raw substringFromIndex:nl.location + 1];
+        if (timeStr.length >= 19 && [timeStr characterAtIndex:4] == '-') {
+            timeStr = [timeStr substringFromIndex:5]; // 去掉 "2026-"，显示 "12-13 20:14:17"
+        }
+    }
+    timeLabel.text = timeStr;
+    bodyLabel.text = bodyStr;
+
+    NSInteger cat = afLogCategoryForText(bodyStr);
+    icon.image = afCategoryIcon(cat, 18);
+    icon.tintColor = afCategoryColor(cat);
     return cell;
 }
 
