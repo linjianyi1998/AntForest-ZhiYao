@@ -12,13 +12,13 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Run repository sanity tests
-        run: make test
-
       - name: Build Universal (arm64 + arm64e) dylib
         run: |
           make clean
           make all
+
+      - name: Run repository sanity tests
+        run: make test
 
       - name: Extract arm64e slice & ad-hoc sign for iPhone 14 Pro (iOS 16.4.1)
         run: |
