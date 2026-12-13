@@ -16,7 +16,9 @@ jobs:
         run: make test
 
       - name: Build Universal (arm64 + arm64e) dylib
-        run: make all
+        run: |
+          make clean
+          make all
 
       - name: Extract arm64e slice & ad-hoc sign for iPhone 14 Pro (iOS 16.4.1)
         run: |
