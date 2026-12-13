@@ -1,0 +1,37 @@
+name: Build AntForestPort (ZhiYao v3.3.1)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-ios-dylib:
+    runs-on: macos-15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Run repository sanity tests
+        run: make test
+
+      - name: Build Universal (arm64 + arm64e) dylib
+        run: make all
+
+      - name: Extract arm64e slice & ad-hoc sign for iPhone 14 Pro (iOS 16.4.1)
+        run: |
+          cp build/AntForestPort-v3.3.1.dylib build/AntForestPort-v3.3.1-ZhiYao-universal.dylib
+          lipo -thin arm64e build/AntForestPort-v3.3.1.dylib -output build/AntForestPort-v3.3.1-ZhiYao-arm64e.dylib
+          codesign --force --sign - build/AntForestPort-v3.3.1-ZhiYao-universal.dylib
+          codesign --force --sign - build/AntForestPort-v3.3.1-ZhiYao-arm64e.dylib
+          file build/AntForestPort-v3.3.1-ZhiYao-*.dylib
+          ls -lh build/AntForestPort-v3.3.1-ZhiYao-*.dylib
+
+      - name: Upload built dylibs
+        uses: actions/upload-artifact@v4
+        with:
+          name: AntForestPort-v3.3.1-ZhiYao
+          path: |
+            build/AntForestPort-v3.3.1-ZhiYao-universal.dylib
+            build/AntForestPort-v3.3.1-ZhiYao-arm64e.dylib
+            build/AntForestPort-v3.3.1.dylib
