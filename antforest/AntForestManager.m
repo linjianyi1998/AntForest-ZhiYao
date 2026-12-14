@@ -7935,6 +7935,26 @@ static NSInteger extractTaskBrowseSeconds(NSDictionary *baseInfo, NSDictionary *
     lastSignKey = [signKey copy];
     
     [self recordStage:[NSString stringWithFormat:@"芭芭农场：正在执行每日连续签到（%@）...", signKey ?: @"今日"]];
+    
+    // 3.2.10 与本版此前都只打日志、从不发包，签到奖励（肥料）每天固定少一截。
+    // 这里按庄园签到的同构写法补上真实 RPC：com.alipay.antfarm.orchardSign。
+    // 果园签到走 ORCHARD 场景，与庄园的 com.alipay.antfarm.sign / ANTFARM 场景互不干扰。
+    PSDJsBridge *bridge = (self.farmBridge && self.farmBridge != self.jsBridge) ? self.farmBridge : (self.jsBridge ?: self.farmBridge);
+    if (!bridge) {
+        [self recordStage:@"芭芭农场：签到已跳过（农场页面未打开，无法发送签到请求）"];
+        return;
+    }
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    NSString *timeStamp = [NSString stringWithFormat:@"%ld", (long)(now * 1000)];
+    NSString *randNum = [AntForestManager getNumberRandom:15];
+    NSString *url = [self effectiveUrlForBridge:bridge] ?: [self effectiveUrlForSceneCode:@"ANTFARM_ORCHARD_TASK_V2"];
+    NSString *signArg = [NSString stringWithFormat:@"[{\"handlerName\":\"rpc\",\"data\":{\"operationType\":\"com.alipay.antfarm.orchardSign\",\"showError\":false,\"showLoading\":false,\"requestData\":[{\"requestType\":\"NORMAL\",\"sceneCode\":\"ORCHARD\",\"source\":\"H5\",\"version\":\"20250812.01\"}],\"getResponse\":true},\"callbackId\":\"rpc_%@.%@\"}]", timeStamp, randNum];
+    [self safeFlushBridge:bridge message:signArg url:url];
+    
+    // 签到结果没有同步回包可依赖时，按固定节奏补一次任务列表刷新，让服务端回写的肥料状态被重新解析。
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self queryFarmTaskListWithForce:YES];
+    });
 }
 
 #pragma mark - 蚂蚁庄园全自动模块

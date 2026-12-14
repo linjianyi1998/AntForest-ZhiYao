@@ -1,3 +1,7 @@
 .DS_Store
 
 dist-zhiyao/
+
+# Local CI artifacts (downloaded builds), never commit
+build/
+*.dylib
