@@ -3786,7 +3786,16 @@ static void initializeManager(void) {
         [defaults setObject:today forKey:@"todayCollectedEnergyDate"];
         [defaults synchronize];
     }
-    manager.enableAutoCollect = [defaults boolForKey:@"enableAutoCollect"];
+    // 知遥版：自动收取（好友能量）与后台循环默认关闭。
+    // 老版本升级后首次启动做一次性归零，避免旧配置里存的 YES 让开关仍默认打开；
+    // 归零后仍可在面板手动开启，手动值会保存并在后续启动保留。
+    if (![defaults boolForKey:@"defaultsOffMigrated_v331"]) {
+        [defaults setBool:YES forKey:@"defaultsOffMigrated_v331"];
+        [defaults setBool:NO forKey:@"enableAutoCollect"];
+        [defaults setBool:NO forKey:@"enableBackgroundLoop"];
+        [defaults synchronize];
+    }
+    manager.enableAutoCollect = [defaults objectForKey:@"enableAutoCollect"] ? [defaults boolForKey:@"enableAutoCollect"] : NO;
     manager.enableSelfCollect = [defaults objectForKey:@"enableSelfCollect"] ? [defaults boolForKey:@"enableSelfCollect"] : YES;
     manager.enableAutoRain = [defaults objectForKey:@"enableAutoRain"] ? [defaults boolForKey:@"enableAutoRain"] : manager.enableAutoCollect;
     manager.enableAutoEarn = [defaults objectForKey:@"enableAutoEarn"] ? [defaults boolForKey:@"enableAutoEarn"] : YES;
@@ -3811,7 +3820,7 @@ static void initializeManager(void) {
     manager.enableAutoPatrol = NO;
     manager.enableAutoPatrolNew = [defaults objectForKey:@"enableAutoPatrolNew"] ? [defaults boolForKey:@"enableAutoPatrolNew"] : YES;
     manager.enableAutoEcoLife = [defaults objectForKey:@"enableAutoEcoLife"] ? [defaults boolForKey:@"enableAutoEcoLife"] : YES;
-    manager.enableBackgroundLoop = [defaults objectForKey:@"enableBackgroundLoop"] ? [defaults boolForKey:@"enableBackgroundLoop"] : YES;
+    manager.enableBackgroundLoop = [defaults objectForKey:@"enableBackgroundLoop"] ? [defaults boolForKey:@"enableBackgroundLoop"] : NO;
     manager.enableScheduledCollect = [defaults boolForKey:@"enableScheduledCollect"];
     manager.scheduledTimes = [defaults arrayForKey:@"scheduledCollectTimes"] ?: @[];
     manager.enableAutoWater = [defaults boolForKey:@"enableAutoWater"];
