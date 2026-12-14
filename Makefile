@@ -16,6 +16,7 @@ test:
 	sh tests/check_ocean_task_paths.sh
 	sh tests/check_manor_automation_paths.sh
 	sh tests/check_farm_task_paths.sh
+	sh tests/check_farm_regression_v331.sh
 	sh tests/check_auto_revive_paths.sh
 
 $(TARGET): $(SOURCES)

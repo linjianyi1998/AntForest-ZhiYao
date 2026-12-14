@@ -1305,6 +1305,14 @@ static BOOL isNoiseProbeLog(NSString *log) {
     }
     
     NSString *opType = [NSString stringWithFormat:@"%@", (dict[@"operationType"] ?: resData[@"operationType"]) ?: @""];
+    // 芭芭农场（果园）与蚂蚁庄园共用 com.alipay.antfarm 命名空间。
+    // 3.3.1 新接入的果园通道 orchardListTask / orchardSign / antorchard.* / listTaskantorchard / triggerTbTask
+    // 都被下面这条 antfarm 判定截胡成「庄园回包」，于是 handleFarmResponse 永远收不到任务列表，
+    // 肥料任务压根不进队列 —— 这是「肥料收不完」的结构性主因。
+    // 只排除果园专属 op，庄园自己的 listFarmTask / doFarmTask / collectManurePot / cook 保持原样。
+    BOOL isOrchardOp = [opType containsString:@"orchard"] || [opType containsString:@"antorchard"] ||
+                       [opType containsString:@"triggerTbTask"];
+    if (isOrchardOp) return NO;
     if ([opType containsString:@"com.alipay.antfarm"] || [opType containsString:@"antfarm."] || [opType containsString:@"dadaDaily"]) return YES;
     
     // 庄园进入主页/好友排行/答题/雇佣/赶鸡/装扮抽抽乐核心结构
@@ -5434,7 +5442,7 @@ static void silentlyPrefetchTaskUrl(NSString *jumpUrl) {
                             sVitalityRefreshPending = NO;
                         });
                         
-                        if ([executedScenes containsObject:@"FARM"] && sVitalityAutoRefreshRounds <= 2) {
+                        if ([executedScenes containsObject:@"FARM"]) {
                             [self recordStage:@"芭芭农场：本批次任务已执行完毕，2.5秒后刷新拉取农场任务最新进度..."];
                             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                                 [self queryFarmTaskListWithForce:YES];
@@ -7226,9 +7234,14 @@ static NSInteger extractTaskBrowseSeconds(NSDictionary *baseInfo, NSDictionary *
             }
             
             // 仅拦截未完成的高风险任务与不可通过RPC自动完成的任务（已完成待领奖的任务绝不拦截，允许自动领奖）
-            // 芭芭农场任务统一交由 handleFarmResponse: 专属解析，杜绝与 handleVitalityTaskListResponse: 双重入队和原始 ID 噪声
+            // 农场：恢复 3.2.10 的准入（有农场 Bridge + 安全任务白名单），而不是无条件 continue。
+            // 3.3.0 起无条件 continue 会丢掉 vitality 通道里携带的果园任务，handleFarmResponse 又按 key 早退，
+            // 两条路同时断掉 → 任务压根没入队 → 肥料收不满。
             if ([sceneCode containsString:@"FARM"] || [sceneCode containsString:@"ORCHARD"] || [sceneCode isEqualToString:@"10021"] || [sceneCode isEqualToString:@"3646"] || [sceneCode hasPrefix:@"BABA_"]) {
-                continue;
+                if (!self.enableAutoFarmTasks) continue;
+                if (!(self.farmBridge ?: self.rewardTaskBridge ?: self.jsBridge)) continue;
+                if ([taskType containsString:@"ORCHARD_POP"] || [taskType containsString:@"MIGRATE"] || [taskType containsString:@"POP_MIGRATE"]) continue;
+                if (!hasPendingAward && ![taskStatus isEqualToString:@"FINISHED"] && ![taskStatus isEqualToString:@"CAN_RECEIVE"] && !isSafeFarmTask(taskType, taskTitle)) continue;
             } else if ([sceneCode containsString:@"AIFISH"]) {
                 if (!self.enableAutoAIFish) continue;
                 if (!hasPendingAward && ![taskStatus isEqualToString:@"FINISHED"] && ![taskStatus isEqualToString:@"CAN_RECEIVE"] && !isSafeAIFishTask(taskType, taskTitle)) continue;
@@ -9898,12 +9911,17 @@ static void extractFarmTasksRecursive(id obj, int depth, NSMutableArray *outTask
             data = data[@"resData"];
         }
         
-        // 提前拦截明显属于蚂蚁森林/神奇物种/新版保护地的回包，避免 farmBridge 常驻时误路由触发冗余解析
+        // 提前拦截明显属于蚂蚁森林/神奇物种/新版保护地的回包，避免 farmBridge 常驻时误路由触发冗余解析。
+        // 注意：orchardListTask / listTaskopengreen 的农场任务本体就是 taskGroupInfoList / 纯数组结构，
+        // 3.3.0 的这条早退把它们一起挡掉了（农场没有 manureFactory 等专属字段），必须放行农场自身 op。
+        NSString *guardOp = [NSString stringWithFormat:@"%@", dict[@"operationType"] ?: (data[@"operationType"] ?: (self.lastRpcOperationType ?: @""))];
+        BOOL isFarmOwnRpc = [guardOp containsString:@"antfarm"] || [guardOp containsString:@"antorchard"] ||
+                            [guardOp containsString:@"orchard"] || [guardOp containsString:@"baba"];
         BOOL hasFarmSpecificField = (data[@"manureFactory"] || dict[@"manureFactory"] ||
                                      data[@"signTaskInfo"] || dict[@"signTaskInfo"] ||
                                      data[@"balloonCooper"] || dict[@"balloonCooper"] ||
                                      data[@"helpFarmChannelConfig"] || dict[@"helpFarmChannelConfig"]);
-        if (!hasFarmSpecificField &&
+        if (!isFarmOwnRpc && !hasFarmSpecificField &&
             (data[@"forestTasksNew"] || dict[@"forestTasksNew"] ||
              data[@"taskGroupInfoList"] || dict[@"taskGroupInfoList"] ||
              ([data[@"data"] isKindOfClass:NSDictionary.class] && data[@"data"][@"taskGroupInfoList"]) ||
@@ -9985,7 +10003,9 @@ static void extractFarmTasksRecursive(id obj, int depth, NSMutableArray *outTask
                 NSLog(@"🌾 [农场签到 %lu/%lu] 日期: %@ | 状态: %@ | 奖励: %@", (unsigned long)(i+1), (unsigned long)list.count, signKey, signedToday ? @"已签" : @"待签", awardCount);
                 
                 NSString *todayStr = getCurrentDateString();
-                if (!signedToday && [signKey isEqualToString:todayStr]) {
+                // 恢复 3.2.10 的三重判定：signKey 不一定就是 "yyyy-MM-dd"，3.3.1 只认日期串会导致永远签不上，
+                // 签到奖励本身也是肥料，签不上等于每天少一截。
+                if (!signedToday && ([signKey isEqualToString:todayStr] || (NSInteger)i == contCount || i == 0)) {
                     [self recordStage:[NSString stringWithFormat:@"芭芭农场：探测到今日连续签到（%@），正在自动签到...", signKey]];
                     if (self.enableAutoFarmTasks) {
                         [self signFarmDailyWithKey:signKey];
@@ -10212,8 +10232,11 @@ static void extractFarmTasksRecursive(id obj, int depth, NSMutableArray *outTask
                                 continue;
                             }
                             NSInteger retries = [gFarmTaskRetryCounts[retryKey] integerValue];
-                            if (retries >= 1) {
-                                NSLog(@"🌾 [芭芭农场] 任务【%@】(%@) 已尝试执行但服务端仍未完成，自动标记今日跳过避免重复刷屏", taskTitle, retryKey);
+                            // 恢复 3.2.10 的 3 次容错：农场任务通常需要「浏览→服务端回写→再领」多轮才 FINISHED，
+                            // 3.3.1 曾压到 1 次，一次未回写即永久拉黑当日，这是肥料收不满的第一主因。
+                            if (retries >= 3) {
+                                NSLog(@"🌾 [芭芭农场] 任务【%@】(%@) 已经尝试执行 %ld 次但服务端仍未完成，可能需要真实端内页面交互，自动标记跳过避免死循环", taskTitle, retryKey, (long)retries);
+                                [self recordStage:[NSString stringWithFormat:@"芭芭农场：“%@”需在界面手动完成（服务端要求真实操作，已跳过）", taskTitle]];
                                 [gDailyFailedTasks addObject:taskKey];
                                 saveDailyTaskCache();
                                 continue;
@@ -10223,9 +10246,12 @@ static void extractFarmTasksRecursive(id obj, int depth, NSMutableArray *outTask
                             }
                         }
                         NSInteger seconds = extractTaskBrowseSeconds(t, displayConfig ?: bizInfo, taskTitle);
+                        // 3.3.1 曾把「无显式时长」的农场任务压到 3 秒，服务端停留校验不通过 → finishTask 回 TODO →
+                        // 重试一次即被拉黑 → 肥料任务集体作废。恢复 3.2.10 的 15 秒默认停留；
+                        // 只有真正的即时动作（触发/加桌/订阅/签到）才免停留，显式下发的时长原样尊重。
+                        BOOL isInstantAction = [actionType isEqualToString:@"TRIGGER"] || [actionType isEqualToString:@"ADD_HOME"] || [actionType isEqualToString:@"PUSH_SUBSCRIBE"] || [actionType isEqualToString:@"SIGN"];
                         if (seconds <= 0) {
-                            BOOL isInstantAction = [actionType isEqualToString:@"TRIGGER"] || [actionType isEqualToString:@"ADD_HOME"] || [actionType isEqualToString:@"PUSH_SUBSCRIBE"];
-                            seconds = isInstantAction ? 0 : 3;
+                            seconds = isInstantAction ? 0 : 15;
                         }
                         id rawJump = displayConfig[@"targetUrl"] ?: bizInfo[@"targetUrl"] ?: bizInfo[@"jumpUrl"] ?: t[@"targetUrl"] ?: t[@"jumpUrl"];
                         NSString *jumpUrl = [rawJump isKindOfClass:NSString.class] ? (NSString *)rawJump : @"";

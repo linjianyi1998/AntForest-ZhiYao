@@ -4630,7 +4630,11 @@ static id portTransformResponseData(id self, SEL _cmd, id value) {
         if (manager.oceanBridge == self) manager.oceanBridge = nil;
     } else {
         // 仅在明确不是森林的场景下，才判定庄园与农场
-        BOOL isManorByData = [AntForestManager isManorResponse:value];
+        // 果园 RPC 与庄园共用 antfarm 命名空间，先取 op 判定农场侧，避免被 isManorResponse 截胡
+        NSString *rpcOpForRoute = [NSString stringWithFormat:@"%@", (dict[@"operationType"] ?: (resData[@"operationType"] ?: (manager.lastRpcOperationType ?: @"")))];
+        BOOL isOrchardRpcResp = ([rpcOpForRoute containsString:@"orchard"] || [rpcOpForRoute containsString:@"antorchard"] ||
+                                 [rpcOpForRoute containsString:@"triggerTbTask"]);
+        BOOL isManorByData = !isOrchardRpcResp && [AntForestManager isManorResponse:value];
         isManor = isManorByUrl || isManorByData || (manager.manorBridge == self);
 
         BOOL isFarmByData = (resData[@"manureFactory"] || dict[@"manureFactory"] ||
@@ -4639,6 +4643,9 @@ static id portTransformResponseData(id self, SEL _cmd, id value) {
                              resData[@"helpFarmChannelConfig"] || dict[@"helpFarmChannelConfig"] ||
                              resData[@"subplotsActivityList"] || dict[@"subplotsActivityList"] ||
                              resData[@"indexDeliveryList"] || dict[@"indexDeliveryList"] ||
+                             // 果园专属 op（orchardListTask / antorchard.* / triggerTbTask）回包本身就是农场侧，
+                             // 3.3.1 只认 manureFactory 等字段，导致果园任务列表回包既不算庄园也不算农场、两边都丢。
+                             isOrchardRpcResp ||
                              ((isFarmByUrl || manager.farmBridge == self) && (resData[@"taskList"] || dict[@"taskList"] || resData[@"limitedTimeChallenge"] || dict[@"limitedTimeChallenge"])));
         isFarmResp = !isManor && (isFarmByUrl || isFarmByData || (manager.farmBridge == self));
 
