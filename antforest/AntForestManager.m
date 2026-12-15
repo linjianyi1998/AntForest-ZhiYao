@@ -13646,6 +13646,7 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
                 for (NSUInteger idx = 0; idx < expiredShops.count; idx++) {
                     NSString *shopId = expiredShops[idx][@"shopId"];
                     NSString *billNo = expiredShops[idx][@"billNo"];
+                    NSString *rentLastUser = [expiredShops[idx][@"friendUserId"] isKindOfClass:NSString.class] ? expiredShops[idx][@"friendUserId"] : @"";
                     [sAntVillageClosedShopsRecently addObject:billNo];
                     // 记住这只小摊收摊前所在的好友，收摊后优先回到该好友家摆摊
                     if (!sAntVillageReopenQueue) sAntVillageReopenQueue = [NSMutableArray array];
