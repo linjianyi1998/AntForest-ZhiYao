@@ -30,6 +30,9 @@ static NSUInteger takeLookTotalRounds = 0;
 static const NSUInteger kTakeLookMaxRounds = 150;
 static const NSUInteger kTakeLookMaxPasses = 3;
 static BOOL rankScanPending = NO;
+static const NSTimeInterval kScanStallSeconds = 45.0;   // 扫描超过这么久没有任何新进展才判定卡死（每一轮找能量都会刷新计时）
+static const NSTimeInterval kScanHardCapSeconds = 240.0; // 单轮扫描的硬上限
+static NSTimeInterval sScanHardStartAt = 0;
 static NSUInteger collectionCycle = 0;
 static BOOL selfPriorityPending = NO;
 static NSUInteger selfPriorityCycle = 0;
@@ -1435,8 +1438,12 @@ static dispatch_source_t sBackgroundPulseTimer = nil;
 -(void)checkScanDeadlockWatchdog {
     if (self.isScanRunning) {
         NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
-        if (self.lastScanStartTime > 0 && now - self.lastScanStartTime > 35.0) {
-            [self recordStage:@"诊断 · 后台看门狗发现扫描超时（>35s），强制解除锁死"];
+        // 只有两种情况才判定卡死：超过 45 秒没有任何新进展，或单轮总时长超过 4 分钟
+        BOOL noProgress = (self.lastScanStartTime > 0 && now - self.lastScanStartTime > kScanStallSeconds);
+        BOOL overCap = (sScanHardStartAt > 0 && now - sScanHardStartAt > kScanHardCapSeconds);
+        if (noProgress || overCap) {
+            [self recordStage:[NSString stringWithFormat:@"诊断 · 后台看门狗：扫描%@（%.0f 秒），强制解除并开始新一轮", overCap ? @"超过单轮上限" : @"长时间没有进展", now - (overCap ? sScanHardStartAt : self.lastScanStartTime)]];
+            sScanHardStartAt = 0;
             self.isScanRunning = NO;
             takeLookRunning = NO;
             takeLookWaitingForFriend = NO;
@@ -1789,6 +1796,7 @@ static inline BOOL isStrictPkOperationName(NSString *opType) {
         }
         takeLookRounds++;
         takeLookTotalRounds++;
+        self.lastScanStartTime = [[NSDate date] timeIntervalSince1970]; // 每一轮都刷新计时，好友再多也不会被误判成卡死
         takeLookWaitingForFriend = YES;
         takeLookCurrentFriendId = nil;
         requestToken = ++takeLookRequestToken;
@@ -2048,17 +2056,85 @@ static inline BOOL isStrictPkOperationName(NSString *opType) {
     [self queryUsingCreatureInfo];
 }
 
+// 统一请求队列：所有 handlerName 为 rpc 的出站请求先进队列，按最小间隔逐条发出；
+// 很短时间内一模一样的请求（操作类型和参数都相同）只发一次，避免定时器或回包重复触发造成的连发。
+static NSMutableArray<NSDictionary *> *sRPCQueuePending = nil;
+static NSMutableArray<NSDictionary *> *sRPCQueueRecent = nil; // 最近发出过的请求 {key, at}
+static NSTimeInterval sRPCQueueNextAllowedAt = 0;
+static BOOL sRPCQueuePumpScheduled = NO;
+static const NSUInteger kRPCQueueMaxPending = 200;        // 积压超过这个数时直接放行，避免无限延迟
+static const NSTimeInterval kRPCQueueMinInterval = 0.20; // 两条请求之间的最小间隔（秒）
+static const NSTimeInterval kRPCQueueDedupeWindow = 0.25; // 去重窗口（秒），必须小于“双击卡复查”的 350ms
+
+static void rpcQueueFlushNow(id bridge, NSString *msg, NSString *url) {
+    if (!bridge || !msg.length) return;
+    if ([bridge respondsToSelector:@selector(_doFlushMessageQueue:url:)]) {
+        [bridge _doFlushMessageQueue:msg url:url];
+    }
+}
+
+static void rpcQueuePump(void) {
+    if (!sRPCQueuePending.count) return;
+    NSTimeInterval now = [[NSDate date] timeIntervalSinceReferenceDate];
+    if (now + 0.001 < sRPCQueueNextAllowedAt) {
+        if (sRPCQueuePumpScheduled) return;
+        sRPCQueuePumpScheduled = YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((sRPCQueueNextAllowedAt - now) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            sRPCQueuePumpScheduled = NO;
+            rpcQueuePump();
+        });
+        return;
+    }
+    NSDictionary *item = sRPCQueuePending.firstObject;
+    [sRPCQueuePending removeObjectAtIndex:0];
+    // 间隔带一点随机抖动，避免请求节奏过于整齐
+    sRPCQueueNextAllowedAt = now + kRPCQueueMinInterval * (0.8 + (arc4random_uniform(80) / 100.0));
+    rpcQueueFlushNow(item[@"bridge"], item[@"message"], item[@"url"]);
+    if (sRPCQueuePending.count > 0) rpcQueuePump();
+}
+
+static void rpcQueueEnqueue(id bridge, NSString *msg, NSString *url) {
+    if (![msg containsString:@"\"handlerName\":\"rpc\""]) {
+        rpcQueueFlushNow(bridge, msg, url); // 非 rpc 消息（页面脚本、埋点等）不排队
+        return;
+    }
+    if (!sRPCQueuePending) sRPCQueuePending = [NSMutableArray array];
+    if (sRPCQueuePending.count >= kRPCQueueMaxPending) {
+        rpcQueueFlushNow(bridge, msg, url);
+        return;
+    }
+    if (!sRPCQueueRecent) sRPCQueueRecent = [NSMutableArray array];
+    static NSRegularExpression *cbRegex = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cbRegex = [NSRegularExpression regularExpressionWithPattern:@"\"callbackId\"\\s*:\\s*\"[^\"]*\"" options:0 error:nil];
+    });
+    // 去重键：去掉 callbackId（里面带时间戳）后剩下的整条请求内容
+    NSString *key = [cbRegex stringByReplacingMatchesInString:msg options:0 range:NSMakeRange(0, msg.length) withTemplate:@""];
+    NSTimeInterval now = [[NSDate date] timeIntervalSinceReferenceDate];
+    NSMutableArray<NSDictionary *> *alive = [NSMutableArray array];
+    for (NSDictionary *recent in sRPCQueueRecent) {
+        if (now - [recent[@"at"] doubleValue] <= kRPCQueueDedupeWindow) [alive addObject:recent];
+    }
+    sRPCQueueRecent = alive;
+    for (NSDictionary *recent in sRPCQueueRecent) {
+        if ([recent[@"key"] isEqualToString:key]) {
+            NSLog(@"[AntForestPort][Diag] 请求队列：已拦下短时间内的重复请求");
+            return;
+        }
+    }
+    [sRPCQueueRecent addObject:@{@"key": key, @"at": @(now)}];
+    [sRPCQueuePending addObject:@{@"bridge": bridge ?: [NSNull null], @"message": msg, @"url": url ?: @""}];
+    rpcQueuePump();
+}
+
 - (void)safeFlushBridge:(id)bridge message:(NSString *)msg url:(NSString *)url {
     if (!bridge || !msg.length) return;
     if ([NSThread isMainThread]) {
-        if ([bridge respondsToSelector:@selector(_doFlushMessageQueue:url:)]) {
-            [bridge _doFlushMessageQueue:msg url:url];
-        }
+        rpcQueueEnqueue(bridge, msg, url);
     } else {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if ([bridge respondsToSelector:@selector(_doFlushMessageQueue:url:)]) {
-                [bridge _doFlushMessageQueue:msg url:url];
-            }
+            rpcQueueEnqueue(bridge, msg, url);
         });
     }
 }
@@ -2869,29 +2945,70 @@ static BOOL isSafeFarmTask(NSString *taskType, NSString *title) {
     return nil;
 }
 
+// 活动页（站点）识别：只对会在页面就绪时自动点“领奖”的四个站点做闸门
+static NSString *afStationKeyForUrl(NSString *lowerUrl) {
+    if (!lowerUrl.length) return nil;
+    if ([lowerUrl containsString:@"180020010001293606"] || [lowerUrl containsString:@"monopoly"] || [lowerUrl containsString:@"hsdwy"]) return @"新版保护地";
+    if ([lowerUrl containsString:@"180020010001290531"] || [lowerUrl containsString:@"aifish"] || [lowerUrl containsString:@"antaifish"]) return @"AI摸鱼";
+    if ([lowerUrl containsString:@"180020010001263018"] || [lowerUrl containsString:@"farm"] || [lowerUrl containsString:@"orchard"]) return @"芭芭农场";
+    if ([lowerUrl containsString:@"180020010001247580"] || [lowerUrl containsString:@"vitality"] || [lowerUrl containsString:@"reward"]) return @"领奖励";
+    return nil;
+}
+
+// 站点闸门：同一个活动页在 1 分钟内反复就绪 4 次以上（模块之间互相顶），冷却 20 分钟，期间不再触发该站的自动领奖
+static BOOL afStationShouldSkipActions(NSString *stationKey) {
+    if (!stationKey.length) return NO;
+    static NSMutableDictionary<NSString *, NSMutableArray<NSNumber *> *> *sStationReadyTimes = nil;
+    static NSMutableDictionary<NSString *, NSNumber *> *sStationCooldownUntil = nil;
+    if (!sStationReadyTimes) sStationReadyTimes = [NSMutableDictionary dictionary];
+    if (!sStationCooldownUntil) sStationCooldownUntil = [NSMutableDictionary dictionary];
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    if (sStationCooldownUntil[stationKey].doubleValue > now) return YES;
+    NSMutableArray<NSNumber *> *times = sStationReadyTimes[stationKey];
+    if (!times) {
+        times = [NSMutableArray array];
+        sStationReadyTimes[stationKey] = times;
+    }
+    while (times.count && now - times.firstObject.doubleValue > 60.0) [times removeObjectAtIndex:0];
+    // 同一次页面加载可能连续通知多次就绪，2 秒内只算一次
+    if (times.count && now - times.lastObject.doubleValue < 2.0) return NO;
+    [times addObject:@(now)];
+    if (times.count >= 4) {
+        [times removeAllObjects];
+        sStationCooldownUntil[stationKey] = @(now + 1200.0);
+        [[AntForestManager sharedInstance] recordStage:[NSString stringWithFormat:@"站点闸门：「%@」页面短时间内被反复打开，已暂停该站自动任务 20 分钟", stationKey]];
+        return YES;
+    }
+    return NO;
+}
+
 - (void)registerBridge:(id)bridge withUrl:(NSString *)url {
     if (!bridge) return;
     
     NSString *effectiveUrl = url.length ? url : [self effectiveUrlForBridge:bridge];
     NSString *lowerUrl = effectiveUrl.lowercaseString;
+    BOOL stationCooling = afStationShouldSkipActions(afStationKeyForUrl(lowerUrl));
     
     if (lowerUrl.length) {
         if ([lowerUrl containsString:@"180020010001293606"] || [lowerUrl containsString:@"monopoly"] || [lowerUrl containsString:@"hsdwy"] || [lowerUrl containsString:@"patrol"] || [lowerUrl containsString:@"guardian"]) {
             self.monopolyBridge = bridge;
             self.monopolyH5Url = effectiveUrl;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(600 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                if (stationCooling) return; // 站点闸门冷却中：只绑定桥接，不触发自动领奖
                 [self claimAllVisibleMonopolyRewardsOnWebView];
             });
         } else if ([lowerUrl containsString:@"180020010001290531"] || [lowerUrl containsString:@"aifish"] || [lowerUrl containsString:@"antaifish"]) {
             self.aiFishBridge = bridge;
             self.aiFishH5Url = effectiveUrl;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(600 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                if (stationCooling) return; // 站点闸门冷却中：只绑定桥接，不触发自动领奖
                 [self claimAllVisibleAIFishRewardsOnWebView];
             });
         } else if ([lowerUrl containsString:@"180020010001263018"] || [lowerUrl containsString:@"farm"] || [lowerUrl containsString:@"orchard"]) {
             self.farmBridge = bridge;
             self.farmH5Url = effectiveUrl;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(600 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                if (stationCooling) return; // 站点闸门冷却中：只绑定桥接，不触发自动领奖
                 [self claimAllVisibleFarmRewardsOnWebView];
             });
         } else if ([lowerUrl containsString:@"2021003115672468"] || [lowerUrl containsString:@"ocean"]) {
@@ -2907,6 +3024,7 @@ static BOOL isSafeFarmTask(NSString *taskType, NSString *title) {
             self.rewardTaskBridge = bridge;
             self.rewardTaskH5Url = effectiveUrl;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(600 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                if (stationCooling) return; // 站点闸门冷却中：只绑定桥接，不触发自动领奖
                 [self claimAllVisibleRewardTaskRewardsOnWebView];
             });
         } else {
@@ -10541,7 +10659,7 @@ static BOOL oceanPlanLoggedThisRound = NO;
         [self collectMaturedWaitingBubbles];
         NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
         if (self.isScanRunning) {
-            if (self.lastScanStartTime > 0 && now - self.lastScanStartTime > 30.0) {
+            if (self.lastScanStartTime > 0 && now - self.lastScanStartTime > kScanStallSeconds) {
                 [self recordStage:@"诊断 · 检测到前一轮扫描超时挂起（>30s），自动解除死锁并重置状态"];
                 self.isScanRunning = NO;
                 takeLookRunning = NO;
@@ -10563,6 +10681,7 @@ static BOOL oceanPlanLoggedThisRound = NO;
             return;
         }
         self.lastScanStartTime = now;
+        sScanHardStartAt = now;
         self.isScanRunning = YES;
         
         NSDateFormatter *hourFmt = [[NSDateFormatter alloc] init];
@@ -10962,6 +11081,70 @@ static BOOL oceanPlanLoggedThisRound = NO;
     }
 }
 
+// ---- 日志文件 ----
+static NSString *afLogFilePath(void) {
+    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    return docs ? [docs stringByAppendingPathComponent:@"AntForestPort.log"] : nil;
+}
+
+static BOOL sAFLogDirty = NO;
+static BOOL sAFLogFlushScheduled = NO;
+
+- (void)scheduleLogFlushIfNeeded {
+    if (sAFLogFlushScheduled) return;
+    sAFLogFlushScheduled = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        sAFLogFlushScheduled = NO;
+        if (sAFLogDirty) [self flushLogToFileNow];
+    });
+}
+
+- (void)flushLogToFileNow {
+    if (!sAFLogDirty) return;
+    sAFLogDirty = NO;
+    NSString *path = afLogFilePath();
+    if (!path) return;
+    NSArray<NSString *> *copyLogs = [self.logRecord copy];
+    static dispatch_queue_t logSaveQueue = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        logSaveQueue = dispatch_queue_create("com.antforest.logsave", DISPATCH_QUEUE_SERIAL);
+    });
+    dispatch_async(logSaveQueue, ^{
+        @try {
+            NSMutableString *text = [NSMutableString string];
+            for (NSString *entry in copyLogs) {
+                [text appendString:entry ?: @""];
+                [text appendString:@"\n\x1e"];
+            }
+            NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+            if (!data) return;
+            NSFileManager *fm = [NSFileManager defaultManager];
+            NSDictionary *attrs = [fm attributesOfItemAtPath:path error:nil];
+            if (attrs.fileSize.longLongValue > 4 * 1024 * 1024) {
+                // 写满 4MB 就滚动：旧日志改名为 .1，只保留一份
+                NSString *oldPath = [path stringByAppendingString:@".1"];
+                if ([fm fileExistsAtPath:oldPath]) [fm removeItemAtPath:oldPath error:nil];
+                [fm moveItemAtPath:path toPath:oldPath error:nil];
+            }
+            [data writeToFile:path atomically:YES];
+        } @catch (NSException *e) {}
+    });
+}
+
+// 每 10 分钟或收到内存警告时整理一次：落盘日志、清理过大的临时缓存
+- (void)performMaintenance:(BOOL)force {
+    @try {
+        if (sAFLogDirty) [self flushLogToFileNow];
+        @synchronized (self) {
+            if (recordedCollectedBubbles.count > 300) [recordedCollectedBubbles removeAllObjects];
+            if (pendingCollectBubbles.count > 200) [pendingCollectBubbles removeAllObjects];
+            if (lastAnimalCollectAttemptTimes.count > 200) [lastAnimalCollectAttemptTimes removeAllObjects];
+        }
+        if (force) [self recordStage:@"系统 · 收到内存警告，已整理缓存，收取功能继续运行"];
+    } @catch (NSException *e) {}
+}
+
 - (void)addLog:(NSString *)logMessage {
     if (!logMessage.length) return;
     if (!NSThread.isMainThread) {
@@ -10992,21 +11175,9 @@ static BOOL oceanPlanLoggedThisRound = NO;
         // 发送通知通知更新文本视图
         [[NSNotificationCenter defaultCenter] postNotificationName:@"LogUpdated" object:nil];
         
-        // 异步后台归档落盘，彻底移除主线程 synchronize 强行刷盘导致的 UI 卡顿死锁
-        static dispatch_queue_t logSaveQueue = nil;
-        static dispatch_once_t onceToken;
-        dispatch_once(&onceToken, ^{
-            logSaveQueue = dispatch_queue_create("com.antforest.logsave", DISPATCH_QUEUE_SERIAL);
-        });
-        NSArray *copyLogs = [arrLog copy];
-        dispatch_async(logSaveQueue, ^{
-            @try {
-                NSData *data = [NSKeyedArchiver archivedDataWithRootObject:copyLogs requiringSecureCoding:NO error:nil];
-                if (data) {
-                    [[NSUserDefaults standardUserDefaults] setObject:data forKey:@"logRecord"];
-                }
-            } @catch (NSException *e) {}
-        });
+        // 日志改为写入沙盒文件（4MB 滚动），并做 2 秒防抖：不再每写一条就整份存 NSUserDefaults
+        sAFLogDirty = YES;
+        [self scheduleLogFlushIfNeeded];
     }
     @catch (NSException *exception) {
         // 捕获异常的代码

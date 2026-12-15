@@ -9,6 +9,77 @@
 #import <AVFoundation/AVFoundation.h>
 #import "antforest/DebugTool/blankcaf.h"
 #import "antforest/DebugTool/UIView+Toast.h"
+#import <mach/mach.h>
+
+// ---- 抓包开关：把经过 H5 桥接的每条请求与回包记下来（最多 600 条），用于支付宝改接口时补参数 ----
+static NSString * const kRPCCaptureDefaultsKey = @"enableRPCCapture";
+static BOOL sRPCCaptureEnabled = NO;
+static NSMutableArray<NSDictionary *> *sRPCCaptureRecords = nil;
+static const NSUInteger kRPCCaptureMaxRecords = 600;
+
+static NSString *afCaptureTrim(NSString *text, NSUInteger max) {
+    if (!text) return @"";
+    return text.length <= max ? text : [[text substringToIndex:max] stringByAppendingString:@"…"];
+}
+
+static void afCaptureAdd(NSString *direction, NSString *operation, NSString *payload) {
+    if (!sRPCCaptureEnabled) return;
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ afCaptureAdd(direction, operation, payload); });
+        return;
+    }
+    if (!sRPCCaptureRecords) sRPCCaptureRecords = [NSMutableArray array];
+    [sRPCCaptureRecords addObject:@{@"time": getCurrentDateTimeString(), @"dir": direction, @"op": operation ?: @"", @"payload": payload ?: @""}];
+    while (sRPCCaptureRecords.count > kRPCCaptureMaxRecords) [sRPCCaptureRecords removeObjectAtIndex:0];
+}
+
+// 只保留 requestData 一段，避免把整条消息原样存下
+static NSString *afCapturePayload(NSString *msg) {
+    NSRange reqRange = [msg rangeOfString:@"\"requestData\""];
+    NSRange cbRange = [msg rangeOfString:@"\"callbackId\""];
+    if (reqRange.location == NSNotFound || cbRange.location == NSNotFound || cbRange.location <= reqRange.location) {
+        return afCaptureTrim(msg, 260);
+    }
+    return afCaptureTrim([msg substringWithRange:NSMakeRange(reqRange.location, cbRange.location - reqRange.location)], 260);
+}
+
+static void afCaptureResponse(id value) {
+    NSDictionary *dict = [value isKindOfClass:NSDictionary.class] ? value : nil;
+    NSDictionary *res = [dict[@"resData"] isKindOfClass:NSDictionary.class] ? dict[@"resData"] : dict;
+    NSString *operation = [NSString stringWithFormat:@"%@", dict[@"operationType"] ?: @""];
+    NSString *code = [NSString stringWithFormat:@"%@", res[@"resultCode"] ?: (res[@"resultStatus"] ?: @"")];
+    NSString *memo = [NSString stringWithFormat:@"%@", res[@"memo"] ?: (res[@"resultDesc"] ?: (res[@"errorMsg"] ?: @""))];
+    afCaptureAdd(@"收", operation, afCaptureTrim([NSString stringWithFormat:@"%@ %@", code, memo], 120));
+}
+
+// ---- 日志文件读取（写入在 AntForestManager 里，按 \x1e 分隔） ----
+static NSMutableArray<NSString *> *afLoadLogRecords(NSArray *legacyRecords) {
+    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    NSString *path = docs ? [docs stringByAppendingPathComponent:@"AntForestPort.log"] : nil;
+    NSMutableArray<NSString *> *records = [NSMutableArray array];
+    NSString *text = path ? [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] : nil;
+    if (text.length) {
+        for (NSString *part in [text componentsSeparatedByString:@"\n\x1e"]) {
+            NSString *entry = [part stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (entry.length) [records addObject:entry];
+        }
+    } else if ([legacyRecords isKindOfClass:NSArray.class]) {
+        // 升级后第一次启动：把旧版存在 NSUserDefaults 里的日志搬进文件
+        for (id entry in legacyRecords) {
+            if ([entry isKindOfClass:NSString.class] && [(NSString *)entry length]) [records addObject:entry];
+        }
+    }
+    while (records.count > 100) [records removeObjectAtIndex:0];
+    return records;
+}
+
+// 当前进程实际占用的物理内存（MB）
+static double afMemoryFootprintMB(void) {
+    struct task_vm_info info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) return 0;
+    return info.phys_footprint / (1024.0 * 1024.0);
+}
 
 static void (*originalViewDidLoad)(id, SEL);
 static void (*originalViewDidAppear)(id, SEL, BOOL);
@@ -1130,6 +1201,9 @@ static void installEarnEnergyCollector(id controller) {
 
 @interface AntForestQuietWindowPanel : UIViewController <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, strong) UITableView *tableView;
+@end
+
+@interface AFRPCCapturePanel : UITableViewController
 @end
 
 @interface AntForestChangeLogPanel : UIViewController
@@ -2370,9 +2444,43 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     textView.backgroundColor = UIColor.clearColor;
     textView.textContainerInset = UIEdgeInsetsMake(18, 18, 24, 18);
     textView.text = [@[
-        @"知遥专属版 · v3.3.1",
+        @"知遥专属版 · v3.4.0",
+        @"更新日期：2026-12-16",
         @"",
-        @"这版在官方功能之外，额外加了几样好用的小东西：",
+        @"这版新加了下面这些：",
+        @"",
+        @"1. 长按绿叶，常驻后台",
+        @"长按绿叶大约 1 秒就开启，再长按一次取消。开启后绿叶右上角会有个绿点，支付宝退到后台也能继续干活。重新打开支付宝后，会保持上次开或关的状态。",
+        @"",
+        @"2. 蚂蚁新村：小摊回到原来的好友家",
+        @"小摊摆满停产、自动收摊以后，会回到收摊前那位好友的家重新摆。如果那位好友家没有空位，才会换成原来的“一键摆摊”。",
+        @"",
+        @"3. 蚂蚁庄园：可以关掉“雇佣好友小鸡”",
+        @"进入「蚂蚁庄园雇佣好友」，最上面多了一个开关。关掉以后只保留自动喂食、召回和赶走偷吃的小鸡，不再去雇好友的小鸡。开关默认是开的，和以前一样。",
+        @"",
+        @"4. 自动收取和后台循环，默认关闭",
+        @"刚装上或升级后第一次打开，这两个开关是关着的，想用的时候在面板里手动打开，插件不会一装上就在后台一直跑。",
+        @"",
+        @"5. 请求排队发送，不再连发",
+        @"所有请求先排队，按间隔一条一条发出；很短时间里一模一样的请求只发一次，避免重复触发。",
+        @"",
+        @"6. 扫描更稳",
+        @"找能量时每一轮都算“有进展”，只有长时间没有任何进展、或者单轮超过 4 分钟，才会判定卡住重来，好友多的号不会再被误判成卡死。同一个活动页短时间内反复打开时，会让这个页面休息 20 分钟再继续。",
+        @"",
+        @"7. 日志改成写文件",
+        @"日志写进沙盒里的文件，写满 4MB 自动换新的一份；每 10 分钟自动整理一次缓存，收到内存警告时也会整理。",
+        @"",
+        @"8. 自动识别支付宝的接口类",
+        @"支付宝更新后如果把内部的接口类改了名，插件会自动找到新的类，不再只认固定的名字。",
+        @"",
+        @"9. 抓包开关",
+        @"在「功能设置」最下面。打开后，手动点一遍某个任务，它发出的请求和参数就会记下来（最多 600 条），在「查看抓包记录」里可以复制出来。支付宝改了接口时，靠它就能补上参数。",
+        @"",
+        @"—— 知遥专属版",
+        @"",
+        @"━━━━━━━━━━━━━━━━━━━━",
+        @"",
+        @"下面是上一版（v3.3.1）的内容：",
         @"",
         @"1. 打开支付宝就能看见叶子",
         @"不用先钻进蚂蚁森林，支付宝首页就有叶子按钮，点一下直接开面板。",
@@ -2389,12 +2497,10 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         @"5. 蚂蚁新村全套自动化",
         @"支持后台自动收取经营木兰币与小摊结余、每日加速产币签到、浏览与木兰市集加速任务领奖、已停产小摊全部收摊并一键重摆、自动请走家中超时摆摊好友、自动去好友家贴罚单与收肥料。",
         @"",
-        @"最近修好的：",
+        @"当时修好的：",
         @"· 修好了攒完能量后「去领奖」点不到：画布、图片、原生浮层画的按钮现在也能认出来。",
         @"· 找不到按钮时，日志会列出页面上的真实文字，不再只丢一句看不懂的提示。",
-        @"· 还可以开一次「领奖学习模式」手动点一下，插件记住以后每天自动领，不用天天管。",
-        @"",
-        @"—— 知遥专属版"
+        @"· 还可以开一次「领奖学习模式」手动点一下，插件记住以后每天自动领，不用天天管。"
     ] componentsJoinedByString:@"\n"];
     [self.view addSubview:textView];
     [NSLayoutConstraint activateConstraints:@[
@@ -2409,6 +2515,48 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
+@end
+
+@implementation AFRPCCapturePanel
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"抓包记录（H5 请求）";
+    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight = 70;
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"返回" style:UIBarButtonItemStylePlain target:self action:@selector(close)];
+    self.navigationItem.rightBarButtonItems = @[
+        [[UIBarButtonItem alloc] initWithTitle:@"复制" style:UIBarButtonItemStylePlain target:self action:@selector(copyRecords)],
+        [[UIBarButtonItem alloc] initWithTitle:@"清空" style:UIBarButtonItemStylePlain target:self action:@selector(clearRecords)],
+    ];
+}
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self.tableView reloadData]; }
+- (void)close { [self.navigationController popViewControllerAnimated:YES]; }
+- (void)clearRecords {
+    [sRPCCaptureRecords removeAllObjects];
+    [self.tableView reloadData];
+}
+- (void)copyRecords {
+    NSMutableString *text = [NSMutableString string];
+    for (NSDictionary *record in sRPCCaptureRecords.reverseObjectEnumerator) {
+        [text appendFormat:@"%@ %@ %@ %@\n", record[@"time"], record[@"dir"], record[@"op"], record[@"payload"]];
+    }
+    [UIPasteboard generalPasteboard].string = text.length ? text : @"（暂无抓包记录）";
+}
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return sRPCCaptureRecords.count; }
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"rpcCapture"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"rpcCapture"];
+    // 最新的记录排在最上面
+    NSDictionary *record = sRPCCaptureRecords[sRPCCaptureRecords.count - 1 - indexPath.row];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    cell.textLabel.text = [NSString stringWithFormat:@"%@  %@  %@", record[@"dir"], record[@"op"], record[@"time"]];
+    cell.textLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    cell.textLabel.numberOfLines = 0;
+    cell.detailTextLabel.text = record[@"payload"];
+    cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
+    cell.detailTextLabel.numberOfLines = 0;
+    return cell;
+}
 @end
 
 @implementation AntForestSettingsPanel
@@ -2513,8 +2661,12 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     
     UIButton *ecoLife = [self settingsButtonWithTitle:@"光盘行动与绿色打卡" detail:@"森林首页后台自动绿色打卡与光盘行动（首次需手动光盘打卡1次缓存照片ID）" icon:@"fork.knife.circle.fill" action:nil];
     UISwitch *ecoLifeSwitch = [[UISwitch alloc] init]; ecoLifeSwitch.on = AntForestManager.sharedInstance.enableAutoEcoLife; ecoLifeSwitch.translatesAutoresizingMaskIntoConstraints = NO; [ecoLifeSwitch addTarget:self action:@selector(toggleAutoEcoLife:) forControlEvents:UIControlEventValueChanged]; [ecoLife addSubview:ecoLifeSwitch];
+
+    UIButton *captureRow = [self settingsButtonWithTitle:@"抓包（记录 H5 请求）" detail:@"打开后把每条发出的请求与参数、以及对应的回包结果记进「查看抓包记录」（最多 600 条），用于支付宝改接口时补参数" icon:@"antenna.radiowaves.left.and.right" action:nil];
+    UISwitch *captureSwitch = [[UISwitch alloc] init]; captureSwitch.on = sRPCCaptureEnabled; captureSwitch.translatesAutoresizingMaskIntoConstraints = NO; [captureSwitch addTarget:self action:@selector(toggleRPCCapture:) forControlEvents:UIControlEventValueChanged]; [captureRow addSubview:captureSwitch];
+    UIButton *captureLogRow = [self settingsButtonWithTitle:@"查看抓包记录" detail:@"复制或清空已记录的请求与回包" icon:@"list.bullet.rectangle" action:@selector(showRPCCapture)];
     
-    [contentView addSubview:quietTipCard]; [contentView addSubview:quietWindow]; [contentView addSubview:loveTree]; [contentView addSubview:schedule]; [contentView addSubview:step]; [contentView addSubview:water]; [contentView addSubview:rainGrant]; [contentView addSubview:revive]; [contentView addSubview:earn]; [contentView addSubview:ocean]; [contentView addSubview:oceanTasks]; [contentView addSubview:reward]; [contentView addSubview:aiFish]; [contentView addSubview:dodoTasks]; [contentView addSubview:farmTasks]; [contentView addSubview:manorTasks]; [contentView addSubview:manorHire]; [contentView addSubview:antVillage]; [contentView addSubview:patrolNew]; [contentView addSubview:ecoLife];
+    [contentView addSubview:quietTipCard]; [contentView addSubview:quietWindow]; [contentView addSubview:loveTree]; [contentView addSubview:schedule]; [contentView addSubview:step]; [contentView addSubview:water]; [contentView addSubview:rainGrant]; [contentView addSubview:revive]; [contentView addSubview:earn]; [contentView addSubview:ocean]; [contentView addSubview:oceanTasks]; [contentView addSubview:reward]; [contentView addSubview:aiFish]; [contentView addSubview:dodoTasks]; [contentView addSubview:farmTasks]; [contentView addSubview:manorTasks]; [contentView addSubview:manorHire]; [contentView addSubview:antVillage]; [contentView addSubview:patrolNew]; [contentView addSubview:ecoLife]; [contentView addSubview:captureRow]; [contentView addSubview:captureLogRow];
     [NSLayoutConstraint activateConstraints:@[
         [contentView.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor],
         [contentView.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor],
@@ -2542,7 +2694,10 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [antVillage.topAnchor constraintEqualToAnchor:manorHire.bottomAnchor constant:12], [antVillage.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [antVillage.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [antVillage.heightAnchor constraintEqualToConstant:70],
         [patrolNew.topAnchor constraintEqualToAnchor:antVillage.bottomAnchor constant:12], [patrolNew.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [patrolNew.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [patrolNew.heightAnchor constraintEqualToConstant:70],
         [ecoLife.topAnchor constraintEqualToAnchor:patrolNew.bottomAnchor constant:12], [ecoLife.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [ecoLife.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [ecoLife.heightAnchor constraintEqualToConstant:70],
-        [ecoLife.bottomAnchor constraintEqualToAnchor:contentView.bottomAnchor constant:-24],
+        [captureRow.topAnchor constraintEqualToAnchor:ecoLife.bottomAnchor constant:12], [captureRow.leadingAnchor constraintEqualToAnchor:ecoLife.leadingAnchor], [captureRow.trailingAnchor constraintEqualToAnchor:ecoLife.trailingAnchor], [captureRow.heightAnchor constraintEqualToConstant:70],
+        [captureLogRow.topAnchor constraintEqualToAnchor:captureRow.bottomAnchor constant:12], [captureLogRow.leadingAnchor constraintEqualToAnchor:ecoLife.leadingAnchor], [captureLogRow.trailingAnchor constraintEqualToAnchor:ecoLife.trailingAnchor], [captureLogRow.heightAnchor constraintEqualToConstant:64],
+        [captureLogRow.bottomAnchor constraintEqualToAnchor:contentView.bottomAnchor constant:-24],
+        [captureSwitch.trailingAnchor constraintEqualToAnchor:captureRow.trailingAnchor constant:-18], [captureSwitch.centerYAnchor constraintEqualToAnchor:captureRow.centerYAnchor],
         
         [loveTreeSwitch.trailingAnchor constraintEqualToAnchor:loveTree.trailingAnchor constant:-18], [loveTreeSwitch.centerYAnchor constraintEqualToAnchor:loveTree.centerYAnchor],
         [reviveSwitch.trailingAnchor constraintEqualToAnchor:revive.trailingAnchor constant:-18], [reviveSwitch.centerYAnchor constraintEqualToAnchor:revive.centerYAnchor],
@@ -2666,6 +2821,14 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 - (void)showStepSimulator { [self.navigationController pushViewController:[[AntForestStepSimulatorPanel alloc] init] animated:YES]; }
 - (void)showWater { [self.navigationController pushViewController:[[AntForestWaterPanel alloc] init] animated:YES]; }
 - (void)showRainGrant { [self.navigationController pushViewController:[[AntForestRainGrantPanel alloc] init] animated:YES]; }
+- (void)toggleRPCCapture:(UISwitch *)sender {
+    sRPCCaptureEnabled = sender.on;
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:kRPCCaptureDefaultsKey];
+    [AntForestManager.sharedInstance recordStage:sender.on
+        ? @"抓包 · 已开启，之后每条请求和回包都会记进「查看抓包记录」（最多 600 条）"
+        : @"抓包 · 已关闭"];
+}
+- (void)showRPCCapture { [self.navigationController pushViewController:[[AFRPCCapturePanel alloc] init] animated:YES]; }
 - (void)showManorHire { [self.navigationController pushViewController:[[AntForestManorHirePanel alloc] init] animated:YES]; }
 - (void)updateRewardButtonDetail {
     if (!self.rewardButton) return;
@@ -2813,11 +2976,11 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UIButton *versionButton = [UIButton buttonWithType:UIButtonTypeSystem];
     versionButton.translatesAutoresizingMaskIntoConstraints = NO;
 #if ENABLE_RAIN_CANVAS_PROBE
-    NSString *verTitle = @"当前版本：v3.3.1 能量雨画布探针版";
+    NSString *verTitle = @"当前版本：v3.4.0 能量雨画布探针版";
 #elif ENABLE_PROBE_LOGS
-    NSString *verTitle = @"当前版本：v3.3.1 能量雨探针版";
+    NSString *verTitle = @"当前版本：v3.4.0 能量雨探针版";
 #else
-    NSString *verTitle = @"当前版本：知遥专属版 · v3.3.1";
+    NSString *verTitle = @"当前版本：知遥专属版 · v3.4.0";
 #endif
     [versionButton setTitle:verTitle forState:UIControlStateNormal];
     [versionButton setTitleColor:[UIColor systemGrayColor] forState:UIControlStateNormal];
@@ -3381,8 +3544,8 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     }];
     NSArray *records = [logs filteredArrayUsingPredicate:predicate];
     NSString *rewardDesc = manager.enableAutoRewardTasks ? [NSString stringWithFormat:@"开（每日 %@）", manager.rewardTaskStartTime ?: @"07:00"] : @"关";
-    NSString *header = [NSString stringWithFormat:@"AntForestPort-Ocean 收取日志\n导出时间：%@\n配置：自动收取=%@，收取自己=%@，自动能量雨=%@，赚能量（打地鼠玩法）=%@，神奇海洋清理=%@，神奇海洋任务=%@，领奖励与森林寻宝=%@，AI摸鱼=%@，神奇物种任务=%@，芭芭农场做任务集肥料=%@，蚂蚁庄园=%@，新版保护地（大富翁）=%@，光盘与绿色打卡=%@，自动复活好友过期能量=%@，后台循环=%@，循环间隔=%ld 秒，定时收取=%@，打开蚂蚁森林自动浇水=%@，定时自动浇水=%@（%ld g，%lu 位好友），步数模拟=%@\n统计：今日=%ld g，累计=%ld g，日志条目=%lu\n\n",
-                      getCurrentDateTimeString(), manager.enableAutoCollect ? @"开" : @"关", manager.enableSelfCollect ? @"开" : @"关", manager.enableAutoRain ? @"开" : @"关", manager.enableAutoEarn ? @"开" : @"关", manager.enableCleanOcean ? @"开" : @"关", manager.enableAutoOceanTasks ? @"开" : @"关", rewardDesc, manager.enableAutoAIFish ? @"开" : @"关", manager.enableAutoDodoTasks ? @"开" : @"关", manager.enableAutoFarmTasks ? @"开" : @"关", manager.enableAutoManor ? @"开" : @"关", manager.enableAutoPatrolNew ? @"开" : @"关", manager.enableAutoEcoLife ? @"开" : @"关", manager.enableAutoRevive ? @"开" : @"关", manager.enableBackgroundLoop ? @"开" : @"关", (long)manager.collectInterval, manager.enableScheduledCollect ? @"开" : @"关", manager.enableWaterOnLaunch ? @"开" : @"关", manager.enableAutoWater ? @"开" : @"关", (long)manager.waterGrams, (unsigned long)manager.waterFriendIds.count, AFStepSimulator.shared.enabled ? @"开" : @"关", (long)manager.todayCollectedEnergy, (long)manager.totalCollectedEnergy, (unsigned long)records.count];
+    NSString *header = [NSString stringWithFormat:@"AntForestPort-Ocean 收取日志\n导出时间：%@\n｜内存占用：%.0f MB\n配置：自动收取=%@，收取自己=%@，自动能量雨=%@，赚能量（打地鼠玩法）=%@，神奇海洋清理=%@，神奇海洋任务=%@，领奖励与森林寻宝=%@，AI摸鱼=%@，神奇物种任务=%@，芭芭农场做任务集肥料=%@，蚂蚁庄园=%@，新版保护地（大富翁）=%@，光盘与绿色打卡=%@，自动复活好友过期能量=%@，后台循环=%@，循环间隔=%ld 秒，定时收取=%@，打开蚂蚁森林自动浇水=%@，定时自动浇水=%@（%ld g，%lu 位好友），步数模拟=%@\n统计：今日=%ld g，累计=%ld g，日志条目=%lu\n\n",
+                      getCurrentDateTimeString(), afMemoryFootprintMB(), manager.enableAutoCollect ? @"开" : @"关", manager.enableSelfCollect ? @"开" : @"关", manager.enableAutoRain ? @"开" : @"关", manager.enableAutoEarn ? @"开" : @"关", manager.enableCleanOcean ? @"开" : @"关", manager.enableAutoOceanTasks ? @"开" : @"关", rewardDesc, manager.enableAutoAIFish ? @"开" : @"关", manager.enableAutoDodoTasks ? @"开" : @"关", manager.enableAutoFarmTasks ? @"开" : @"关", manager.enableAutoManor ? @"开" : @"关", manager.enableAutoPatrolNew ? @"开" : @"关", manager.enableAutoEcoLife ? @"开" : @"关", manager.enableAutoRevive ? @"开" : @"关", manager.enableBackgroundLoop ? @"开" : @"关", (long)manager.collectInterval, manager.enableScheduledCollect ? @"开" : @"关", manager.enableWaterOnLaunch ? @"开" : @"关", manager.enableAutoWater ? @"开" : @"关", (long)manager.waterGrams, (unsigned long)manager.waterFriendIds.count, AFStepSimulator.shared.enabled ? @"开" : @"关", (long)manager.todayCollectedEnergy, (long)manager.totalCollectedEnergy, (unsigned long)records.count];
     NSMutableString *fullOutput = [NSMutableString stringWithString:header];
     if (records.count) {
         [fullOutput appendString:[records componentsJoinedByString:@"\n\n"]];
@@ -3725,7 +3888,7 @@ static void keepAliveRefreshBadge(void) {
 static void keepAliveApply(BOOL enabled, BOOL announce) {
     sKeepAliveRequested = enabled;
     [NSUserDefaults.standardUserDefaults setBool:enabled forKey:kKeepAliveDefaultsKey];
-    if (enabled) keepAliveAudioStart(); else keepAliveAudioStop();
+    if (enabled) keepAliveAudioStart(); else { keepAliveAudioStop(); keepAliveEndBackgroundTask(); }
     keepAliveRefreshBadge();
     [[AntForestManager sharedInstance] recordStage:enabled
         ? @"常驻后台 · 已开启：通过空白音频循环保持支付宝在后台存活，再次长按绿叶可取消"
@@ -3762,6 +3925,25 @@ static void attachLeafLongPress(UIButton *button, UIView *parentView) {
     [button addGestureRecognizer:longPress];
 }
 
+// 进入后台时申请一个后台任务；系统给的时间快用完时续一个新的，配合静音音频让进程一直活着
+static UIBackgroundTaskIdentifier sKeepAliveBgTask = UIBackgroundTaskInvalid;
+
+static void keepAliveEndBackgroundTask(void) {
+    UIBackgroundTaskIdentifier task = sKeepAliveBgTask;
+    sKeepAliveBgTask = UIBackgroundTaskInvalid;
+    if (task != UIBackgroundTaskInvalid) [UIApplication.sharedApplication endBackgroundTask:task];
+}
+
+static void keepAliveBeginBackgroundTask(void) {
+    if (!sKeepAliveRequested || sKeepAliveBgTask != UIBackgroundTaskInvalid) return;
+    sKeepAliveBgTask = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"AntForestPortKeepAlive" expirationHandler:^{
+        keepAliveEndBackgroundTask();
+        if (!sKeepAliveRequested) return;
+        keepAliveAudioStart();
+        keepAliveBeginBackgroundTask();
+    }];
+}
+
 static void keepAliveInstall(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -3776,10 +3958,14 @@ static void keepAliveInstall(void) {
         }];
         [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
             if (sKeepAliveRequested) keepAliveAudioStart();
+            keepAliveEndBackgroundTask();
             keepAliveRefreshBadge();
         }];
         [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
-            if (sKeepAliveRequested) keepAliveAudioStart();
+            if (sKeepAliveRequested) {
+                keepAliveAudioStart();
+                keepAliveBeginBackgroundTask();
+            }
         }];
     });
     // 重启支付宝后恢复上次的长按状态
@@ -3947,7 +4133,7 @@ static void initializeManager(void) {
     manager.friendsBubbles = [unarchiveDataSafe(bubbles, NSDictionary.class) mutableCopy] ?: [NSMutableDictionary dictionary];
     manager.friendsName = [unarchiveDataSafe(names, NSDictionary.class) mutableCopy] ?: [NSMutableDictionary dictionary];
     manager.friendsRank = [unarchiveDataSafe(ranks, NSDictionary.class) mutableCopy] ?: [NSMutableDictionary dictionary];
-    manager.logRecord = [unarchiveDataSafe(logs, NSArray.class) mutableCopy] ?: [NSMutableArray array];
+    manager.logRecord = afLoadLogRecords(unarchiveDataSafe(logs, NSArray.class));
     manager.totalCollectedEnergy = [defaults integerForKey:@"totalCollectedEnergy"];
     if (manager.totalCollectedEnergy > 1000000) {
         manager.totalCollectedEnergy = 0;
@@ -4000,7 +4186,7 @@ static void initializeManager(void) {
     manager.enableAutoFarmTasks = [defaults objectForKey:@"enableAutoFarmTasks"] ? [defaults boolForKey:@"enableAutoFarmTasks"] : YES;
     manager.enableAutoManor = [defaults objectForKey:@"enableAutoManor"] ? [defaults boolForKey:@"enableAutoManor"] : YES;
     manager.enableManorHireFriend = [defaults objectForKey:@"enableManorHireFriend"] ? [defaults boolForKey:@"enableManorHireFriend"] : YES; // 可在“蚂蚁庄园雇佣好友”页关闭
-    manager.enableAutoAntVillage = [defaults objectForKey:@"enableAutoAntVillage"] ? [defaults boolForKey:@"enableAutoAntVillage"] : YES;
+    sRPCCaptureEnabled = [defaults boolForKey:kRPCCaptureDefaultsKey];    manager.enableAutoAntVillage = [defaults objectForKey:@"enableAutoAntVillage"] ? [defaults boolForKey:@"enableAutoAntVillage"] : YES;
     manager.enableAutoPatrol = NO;
     manager.enableAutoPatrolNew = [defaults objectForKey:@"enableAutoPatrolNew"] ? [defaults boolForKey:@"enableAutoPatrolNew"] : YES;
     manager.enableAutoEcoLife = [defaults objectForKey:@"enableAutoEcoLife"] ? [defaults boolForKey:@"enableAutoEcoLife"] : YES;
@@ -4485,6 +4671,44 @@ static BOOL hookRPCProbeMethod(Class cls) {
 
 static NSString *gLastRpcOperationType = nil;
 static void (*originalDoFlushMessageQueue)(id, SEL, id, id);
+
+// 每个桥接类各自保存原实现：同时接管多个类（PSDJsBridge、RVKJsBridge 以及自动识别到的类）时互不覆盖
+static NSMutableDictionary<NSString *, NSValue *> *sPortOriginalIMPs = nil;
+
+static void portStoreOriginal(NSString *key, IMP imp) {
+    if (!key || !imp) return;
+    if (!sPortOriginalIMPs) sPortOriginalIMPs = [NSMutableDictionary dictionary];
+    if (!sPortOriginalIMPs[key]) sPortOriginalIMPs[key] = [NSValue valueWithPointer:imp];
+}
+
+// 实例所属的类自己没有保存过原实现时，沿父类链向上找
+static IMP afOriginalForInstance(id instance, NSString *suffix) {
+    Class cls = instance ? object_getClass(instance) : Nil;
+    while (cls) {
+        IMP imp = [sPortOriginalIMPs[[NSStringFromClass(cls) stringByAppendingString:suffix]] pointerValue];
+        if (imp) return imp;
+        cls = class_getSuperclass(cls);
+    }
+    return NULL;
+}
+
+static void afCallOriginalFlush(id self, SEL _cmd, id msg, id url) {
+    void (*orig)(id, SEL, id, id) = (void (*)(id, SEL, id, id))afOriginalForInstance(self, @"|flush");
+    if (orig) { orig(self, _cmd, msg, url); return; }
+    if (originalDoFlushMessageQueue) originalDoFlushMessageQueue(self, _cmd, msg, url);
+}
+
+static id afCallOriginalTransform(id self, SEL _cmd, id value) {
+    id (*orig)(id, SEL, id) = (id (*)(id, SEL, id))afOriginalForInstance(self, @"|transform");
+    if (orig) return orig(self, _cmd, value);
+    return originalTransformResponseData ? originalTransformResponseData(self, _cmd, value) : value;
+}
+
+static void afCallOriginalUpdate(id self, SEL _cmd, id value) {
+    void (*orig)(id, SEL, id) = (void (*)(id, SEL, id))afOriginalForInstance(self, @"|ready");
+    if (orig) { orig(self, _cmd, value); return; }
+    if (originalUpdateBridgeReadyStatus) originalUpdateBridgeReadyStatus(self, _cmd, value);
+}
 static void portDoFlushMessageQueue(id self, SEL _cmd, id msg, id url) {
     @try {
         NSString *urlStr = [url isKindOfClass:NSString.class] ? url : ([url respondsToSelector:@selector(absoluteString)] ? [url absoluteString] : @"");
@@ -4516,6 +4740,10 @@ static void portDoFlushMessageQueue(id self, SEL _cmd, id msg, id url) {
                 }
             }
             
+            if (sRPCCaptureEnabled && [msgStr containsString:@"handlerName\":\"rpc\""]) {
+                afCaptureAdd(@"发", gLastRpcOperationType, afCapturePayload(msgStr));
+            }
+
             // 神奇海洋：精准捕获正在清理的海域目标用户ID（好友海域 vs 个人海域）
             if ([msgStr containsString:@"cleanFriendOcean"] || [msgStr containsString:@"cleanedUserId"]) {
                 static NSRegularExpression *userRegex = nil;
@@ -4577,9 +4805,7 @@ static void portDoFlushMessageQueue(id self, SEL _cmd, id msg, id url) {
 #endif
     } @catch (NSException *e) {}
     
-    if (originalDoFlushMessageQueue) {
-        originalDoFlushMessageQueue(self, _cmd, msg, url);
-    }
+    afCallOriginalFlush(self, _cmd, msg, url);
 }
 
 #if ENABLE_PROBE_LOGS
@@ -4727,6 +4953,7 @@ static id portDTRpcExecuteOp(id self, SEL _cmd, id op) {
 #endif
 
 static id portTransformResponseData(id self, SEL _cmd, id value) {
+    if (sRPCCaptureEnabled) afCaptureResponse(value);
     id controller = forestControllerForBridge(self);
     AntForestManager *manager = [AntForestManager sharedInstance];
     NSURL *ctrlUrl = [controller respondsToSelector:@selector(url)] ? [controller url] : nil;
@@ -4776,9 +5003,7 @@ static id portTransformResponseData(id self, SEL _cmd, id value) {
     } @catch (NSException *e) {}
 #endif
     if (isEnergyRain(ctrlUrl, controller)) {
-        if (originalTransformResponseData) {
-            return originalTransformResponseData(self, _cmd, value);
-        }
+        return afCallOriginalTransform(self, _cmd, value);
         return value;
     }
 
@@ -4794,9 +5019,7 @@ static id portTransformResponseData(id self, SEL _cmd, id value) {
         if (manager.rewardTaskBridge == self) {
             manager.rewardTaskBridge = manager.jsBridge;
         }
-        if (originalTransformResponseData) {
-            return originalTransformResponseData(self, _cmd, value);
-        }
+        return afCallOriginalTransform(self, _cmd, value);
         return value;
     }
 
@@ -5006,22 +5229,16 @@ static id portTransformResponseData(id self, SEL _cmd, id value) {
         safeResp[@"success"] = @YES;
         safeResp[@"resData"] = @{@"success": @YES, @"resultCode": @"SUCCESS"};
         safeResp[@"responseId"] = respId;
-        if (originalTransformResponseData) {
-            return originalTransformResponseData(self, _cmd, safeResp);
-        }
+        return afCallOriginalTransform(self, _cmd, safeResp);
         return safeResp;
     }
     
-    if (originalTransformResponseData) {
-        return originalTransformResponseData(self, _cmd, value);
-    }
+    return afCallOriginalTransform(self, _cmd, value);
     return value;
 }
 
 static void portUpdateBridgeReadyStatus(id self, SEL _cmd, id value) {
-    if (originalUpdateBridgeReadyStatus) {
-        originalUpdateBridgeReadyStatus(self, _cmd, value);
-    }
+    afCallOriginalUpdate(self, _cmd, value);
     id controller = forestControllerForBridge(self);
     if (isEnergyRain(nil, controller)) {
         return;
@@ -5055,6 +5272,14 @@ static BOOL hookMethod(Class cls, SEL selector, IMP replacement, IMP *original) 
     if (!method) return NO;
     IMP existing = method_getImplementation(method);
     if (existing == replacement) return NO; // Already hooked!
+    // 这个方法如果是继承来的，先在本类补一个同名方法再接管，原实现取父类的，
+    // 这样不会把父类的实现改掉、误伤支付宝里所有同父类的页面。
+    if (class_addMethod(cls, selector, replacement, method_getTypeEncoding(method))) {
+        if (original && !*original) {
+            *original = class_getMethodImplementation(class_getSuperclass(cls), selector);
+        }
+        return YES;
+    }
     IMP prev = method_setImplementation(method, replacement);
     if (original && !*original) {
         *original = prev;
@@ -5069,6 +5294,63 @@ static void portDTViewDidAppear(UIViewController *self, SEL _cmd, BOOL animated)
     if ([clsName containsString:@"Launcher"] || [clsName isEqualToString:@"DTViewController"]) {
         addLogButton(self, NO);
     }
+}
+
+// 接管一个方法，原实现按“类名|方法”保存；方法如果是继承来的，就在本类补一个同名方法，不改父类
+static BOOL portHookMethod(Class cls, SEL selector, IMP replacement, NSString *key, IMP *legacy) {
+    if (!cls || !selector || !replacement) return NO;
+    Method method = class_getInstanceMethod(cls, selector);
+    if (!method) return NO;
+    if (method_getImplementation(method) == replacement) return NO; // 这个类或它的父类已经接管过
+    IMP previous = NULL;
+    if (class_addMethod(cls, selector, replacement, method_getTypeEncoding(method))) {
+        // 方法继承自父类：原实现取父类的
+        previous = class_getMethodImplementation(class_getSuperclass(cls), selector);
+    } else {
+        previous = method_setImplementation(method, replacement);
+        if (previous == replacement) return NO;
+    }
+    portStoreOriginal(key, previous);
+    if (legacy && !*legacy) *legacy = previous;
+    return YES;
+}
+
+// 接管单个桥接类的三个核心方法
+static BOOL installBridgeHooksOnClass(Class cls) {
+    if (!cls) return NO;
+    NSString *name = NSStringFromClass(cls);
+    BOOL a = portHookMethod(cls, @selector(transformResponseData:), (IMP)portTransformResponseData, [name stringByAppendingString:@"|transform"], (IMP *)&originalTransformResponseData);
+    BOOL b = portHookMethod(cls, @selector(updateBridgeReadyStatus:), (IMP)portUpdateBridgeReadyStatus, [name stringByAppendingString:@"|ready"], (IMP *)&originalUpdateBridgeReadyStatus);
+    BOOL c = portHookMethod(cls, @selector(_doFlushMessageQueue:url:), (IMP)portDoFlushMessageQueue, [name stringByAppendingString:@"|flush"], (IMP *)&originalDoFlushMessageQueue);
+    return a || b || c;
+}
+
+// 自动寻找支付宝的 H5 桥接类：类名含 JsBridge，并且自己实现了“回包转换”和“消息发送”两个方法的类都接管。
+// 支付宝更新后即使把 PSDJsBridge / RVKJsBridge 改了名，也能自动找到新的类。
+static void installBridgeHooksByScanning(void) {
+    unsigned int count = 0;
+    Class *classes = objc_copyClassList(&count);
+    if (!classes) return;
+    NSInteger hooked = 0;
+    for (unsigned int i = 0; i < count && hooked < 8; i++) {
+        Class cls = classes[i];
+        if (![NSStringFromClass(cls) containsString:@"JsBridge"]) continue;
+        unsigned int methodCount = 0;
+        Method *methods = class_copyMethodList(cls, &methodCount);
+        if (!methods) continue;
+        BOOL hasTransform = NO;
+        BOOL hasFlush = NO;
+        for (unsigned int m = 0; m < methodCount; m++) {
+            SEL sel = method_getName(methods[m]);
+            if (sel == @selector(transformResponseData:)) hasTransform = YES;
+            if (sel == @selector(_doFlushMessageQueue:url:)) hasFlush = YES;
+        }
+        free(methods);
+        if (!hasTransform || !hasFlush) continue;
+        if (installBridgeHooksOnClass(cls)) hooked++;
+    }
+    free(classes);
+    NSLog(@"[AntForestPort][Diag] 桥接类自动识别：本次新接管 %ld 个 H5 桥接类", (long)hooked);
 }
 
 __attribute__((constructor))
@@ -5105,9 +5387,7 @@ static void installHooks(void) {
         Class rvkClass = NSClassFromString(@"RVKJsBridge");
         Class targetBridgeClass = psdClass ?: rvkClass;
         if (targetBridgeClass) {
-            hookMethod(targetBridgeClass, @selector(transformResponseData:), (IMP)portTransformResponseData, (IMP *)&originalTransformResponseData);
-            hookMethod(targetBridgeClass, @selector(updateBridgeReadyStatus:), (IMP)portUpdateBridgeReadyStatus, (IMP *)&originalUpdateBridgeReadyStatus);
-            hookMethod(targetBridgeClass, @selector(_doFlushMessageQueue:url:), (IMP)portDoFlushMessageQueue, (IMP *)&originalDoFlushMessageQueue);
+            installBridgeHooksOnClass(targetBridgeClass);
 #if ENABLE_PROBE_LOGS
             hookMethod(targetBridgeClass, @selector(callJsApi:url:data:callFrom:disableCheckPermission:responseCallback:), (IMP)portCallJsApiFull, (IMP *)&originalCallJsApiFull);
             hookMethod(targetBridgeClass, @selector(callJsApi:url:data:responseCallback:), (IMP)portCallJsApiShort, (IMP *)&originalCallJsApiShort);
@@ -5128,6 +5408,19 @@ static void installHooks(void) {
 #endif
         }
         
+        // 自动寻找 H5 桥接类（3 秒、10 秒后再各补扫一次，覆盖支付宝延迟加载的类）
+        installBridgeHooksByScanning();
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ installBridgeHooksByScanning(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ installBridgeHooksByScanning(); });
+
+        // 收到内存警告时立即整理；之后每 10 分钟自动整理一次
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidReceiveMemoryWarningNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+            [[AntForestManager sharedInstance] performMaintenance:YES];
+        }];
+        [NSTimer scheduledTimerWithTimeInterval:600 repeats:YES block:^(__unused NSTimer *timer) {
+            [[AntForestManager sharedInstance] performMaintenance:NO];
+        }];
+
         int classCount = objc_getClassList(NULL, 0);
         if (classCount > 0) {
             Class *classes = (Class *)malloc(sizeof(Class) * classCount);
