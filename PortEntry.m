@@ -6,6 +6,9 @@
 
 #import "antforest/AntForestManager.h"
 #import "antforest/StepSimulator.h"
+#import <AVFoundation/AVFoundation.h>
+#import "antforest/DebugTool/blankcaf.h"
+#import "antforest/DebugTool/UIView+Toast.h"
 
 static void (*originalViewDidLoad)(id, SEL);
 static void (*originalViewDidAppear)(id, SEL, BOOL);
@@ -1141,6 +1144,7 @@ static void installEarnEnergyCollector(id controller) {
 
 @interface AntForestManorHirePanel : UIViewController <UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating>
 @property (nonatomic, strong) UITableView *tableView;
+@property (nonatomic, strong) UISwitch *hireSwitch;
 @property (nonatomic, strong) NSArray<NSString *> *friendIds;
 @property (nonatomic, strong) NSArray<NSString *> *filteredFriendIds;
 @property (nonatomic, strong) UISearchController *searchController;
@@ -1975,7 +1979,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
     ]];
     
-    portInstallTableHeaderTip(self.tableView, @"支持勾选多位好友作为备选池（最多同时雇 2 只）：将按勾选顺序依次顺延补满空位，被召回后自动补雇；全部不选则自动从庄园好友榜雇佣。");
+    portInstallTableHeaderTip(self.tableView, @"顶部可开关“自动雇佣好友小鸡”；下方支持勾选多位好友作为备选池（最多同时雇 2 只）：将按勾选顺序依次顺延补满空位，被召回后自动补雇；全部不选则自动从庄园好友榜雇佣。");
     
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadFriends) name:@"WaterFriendListUpdated" object:nil];
     [self reloadFriends];
@@ -1992,6 +1996,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 - (void)reloadFriends {
     AntForestManager *manager = AntForestManager.sharedInstance;
     self.friendIds = portSortedFriendIdsForSelection(manager.manorHireFriendIds, NO);
+    self.hireSwitch.on = manager.enableManorHireFriend;
     [self updateSearchResultsForSearchController:self.searchController];
 }
 - (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
@@ -2004,11 +2009,22 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [self.tableView reloadData];
 }
 - (void)refreshFriends { [AntForestManager.sharedInstance refreshWaterFriends]; }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.filteredFriendIds.count; }
-- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath { return 50; }
-- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section { return 46; }
+- (void)toggleManorHireFriend:(UISwitch *)sender {
+    AntForestManager *manager = AntForestManager.sharedInstance;
+    manager.enableManorHireFriend = sender.on;
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableManorHireFriend"];
+    if (!sender.on) [manager cancelManorHireScan];
+    [manager recordStage:[NSString stringWithFormat:@"蚂蚁庄园 · 自动雇佣好友小鸡已%@（关闭后仅自动喂食、召回与驱赶）", sender.on ? @"开启" : @"关闭"]];
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    if (section == 0) return self.searchController.searchBar.text.length > 0 ? 0 : 1;
+    return self.filteredFriendIds.count;
+}
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath { return indexPath.section == 0 ? 64 : 50; }
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section { return section == 0 ? 0.01 : 46; }
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
+    if (section == 0) return nil;
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, tableView.bounds.size.width, 46)];
     UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(20, 7, header.bounds.size.width - 110, 32)];
     title.autoresizingMask = UIViewAutoresizingFlexibleWidth;
@@ -2025,12 +2041,31 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     return header;
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section == 0) {
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"manorHireSwitch"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"manorHireSwitch"];
+        cell.backgroundColor = UIColor.systemBackgroundColor;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.textLabel.text = @"自动雇佣好友小鸡";
+        cell.textLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+        cell.detailTextLabel.text = @"关闭后仅自动喂食、召回与驱赶小鸡，不再雇佣好友小鸡";
+        cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
+        cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+        cell.detailTextLabel.numberOfLines = 0;
+        if (!self.hireSwitch) {
+            self.hireSwitch = [[UISwitch alloc] init];
+            [self.hireSwitch addTarget:self action:@selector(toggleManorHireFriend:) forControlEvents:UIControlEventValueChanged];
+        }
+        self.hireSwitch.on = AntForestManager.sharedInstance.enableManorHireFriend;
+        cell.accessoryView = self.hireSwitch;
+        return cell;
+    }
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"manorHireFriend"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"manorHireFriend"];
     NSString *uid = self.filteredFriendIds[indexPath.row];
     portConfigureFriendPickerCell(cell, uid, [AntForestManager.sharedInstance.manorHireFriendIds containsObject:uid]);
     return cell;
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section != 1) return;
     NSString *uid = self.filteredFriendIds[indexPath.row];
     NSMutableArray *selected = [AntForestManager.sharedInstance.manorHireFriendIds mutableCopy] ?: NSMutableArray.array;
     if ([selected containsObject:uid]) [selected removeObject:uid];
@@ -2463,9 +2498,10 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UISwitch *manorTasksSwitch = [[UISwitch alloc] init]; manorTasksSwitch.on = AntForestManager.sharedInstance.enableAutoManor; manorTasksSwitch.translatesAutoresizingMaskIntoConstraints = NO; [manorTasksSwitch addTarget:self action:@selector(toggleAutoManor:) forControlEvents:UIControlEventValueChanged]; [manorTasks addSubview:manorTasksSwitch];
     
     NSUInteger manorHireCount = AntForestManager.sharedInstance.manorHireFriendIds.count;
+    NSString *manorHireState = AntForestManager.sharedInstance.enableManorHireFriend ? @"自动雇佣已开启" : @"自动雇佣已关闭";
     NSString *manorHireDetail = manorHireCount > 0
-        ? [NSString stringWithFormat:@"已选 %lu 位好友；支持多选，按顺序顺延补满 2 个打工位（被召回自动补雇）", (unsigned long)manorHireCount]
-        : @"支持多选；未指定时自动从好友榜雇佣，指定后仅按顺序顺延雇佣已选好友";
+        ? [NSString stringWithFormat:@"%@；已选 %lu 位好友，按顺序顺延补满 2 个打工位（被召回自动补雇）", manorHireState, (unsigned long)manorHireCount]
+        : [NSString stringWithFormat:@"%@；支持多选，未指定时自动从好友榜雇佣，指定后仅按顺序顺延雇佣已选好友", manorHireState];
     UIButton *manorHire = [self settingsButtonWithTitle:@"蚂蚁庄园雇佣好友" detail:manorHireDetail icon:@"person.2.fill" action:@selector(showManorHire)];
     self.manorHireButton = manorHire;
 
@@ -3612,6 +3648,148 @@ static void attachLeafPan(UIButton *button, UIView *parentView) {
     [button addGestureRecognizer:pan];
 }
 
+#pragma mark - 常驻后台（长按绿叶开关：空白音频循环让支付宝在后台保持存活）
+
+static NSString * const kKeepAliveDefaultsKey = @"keepAliveBackgroundEnabled";
+static const NSInteger AntForestKeepAliveBadgeTag = 941205;
+static AVAudioPlayer *sKeepAlivePlayer = nil;
+static BOOL sKeepAliveRequested = NO;
+static NSTimeInterval sLeafLongPressSuppressTapUntil = 0;
+
+static BOOL keepAliveEnabled(void) {
+    return [NSUserDefaults.standardUserDefaults boolForKey:kKeepAliveDefaultsKey];
+}
+
+// 把内嵌的空白音频写到临时目录，供 AVAudioPlayer 循环播放
+static NSString *keepAliveBlankAudioPath(void) {
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"AntForestPort-blank.caf"];
+    if (![NSFileManager.defaultManager fileExistsAtPath:path]) {
+        NSData *data = [NSData dataWithBytes:blank_caf length:blank_caf_len];
+        if (data) [data writeToFile:path atomically:YES];
+    }
+    return path;
+}
+
+static void keepAliveAudioStart(void) {
+    if (sKeepAlivePlayer && sKeepAlivePlayer.playing) return;
+    @try {
+        NSError *error = nil;
+        AVAudioSession *session = [AVAudioSession sharedInstance];
+        [session setCategory:AVAudioSessionCategoryPlayback withOptions:AVAudioSessionCategoryOptionMixWithOthers error:&error];
+        [session setActive:YES error:&error];
+        AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:keepAliveBlankAudioPath()] error:&error];
+        if (!player) return;
+        player.numberOfLoops = -1; // 无限循环
+        sKeepAlivePlayer = player;
+        [player play];
+    } @catch (NSException *exception) {
+        NSLog(@"[AntForestPort] keepAliveAudioStart exception: %@", exception);
+    }
+}
+
+static void keepAliveAudioStop(void) {
+    [sKeepAlivePlayer stop];
+    sKeepAlivePlayer = nil;
+}
+
+// 绿叶右上角的绿色圆点 = 常驻后台已开启
+static void keepAliveRefreshBadge(void) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ keepAliveRefreshBadge(); });
+        return;
+    }
+    BOOL on = sKeepAliveRequested;
+    for (UIWindow *win in UIApplication.sharedApplication.windows) {
+        UIView *found = [win viewWithTag:AntForestButtonTag];
+        if (![found isKindOfClass:UIButton.class]) continue;
+        UIButton *button = (UIButton *)found;
+        UIView *badge = [button viewWithTag:AntForestKeepAliveBadgeTag];
+        if (!on) {
+            [badge removeFromSuperview];
+            continue;
+        }
+        if (!badge) {
+            badge = [[UIView alloc] init];
+            badge.tag = AntForestKeepAliveBadgeTag;
+            badge.backgroundColor = [UIColor colorWithRed:0.20 green:0.85 blue:0.45 alpha:1.0];
+            badge.layer.cornerRadius = 5;
+            badge.layer.borderWidth = 2;
+            badge.layer.borderColor = UIColor.whiteColor.CGColor;
+            badge.userInteractionEnabled = NO;
+            badge.frame = CGRectMake(button.bounds.size.width - 13, -1, 10, 10);
+            [button addSubview:badge];
+        }
+    }
+}
+
+static void keepAliveApply(BOOL enabled, BOOL announce) {
+    sKeepAliveRequested = enabled;
+    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:kKeepAliveDefaultsKey];
+    if (enabled) keepAliveAudioStart(); else keepAliveAudioStop();
+    keepAliveRefreshBadge();
+    [[AntForestManager sharedInstance] recordStage:enabled
+        ? @"常驻后台 · 已开启：通过空白音频循环保持支付宝在后台存活，再次长按绿叶可取消"
+        : @"常驻后台 · 已关闭"];
+    if (!announce) return;
+    NSString *message = enabled ? @"常驻后台已开启\n再次长按绿叶可取消" : @"常驻后台已关闭";
+    UIView *host = leafTargetWindow() ?: UIApplication.sharedApplication.keyWindow;
+    if (host) [host makeToast:message duration:1.8 position:CSToastPositionCenter];
+}
+
+static void handleLeafLongPress(id controller, SEL _cmd, UILongPressGestureRecognizer *gesture) {
+    if (gesture.state != UIGestureRecognizerStateBegan) return;
+    UIButton *button = (UIButton *)gesture.view;
+    if (![button isKindOfClass:UIButton.class] || !button.superview) return;
+    // 长按切换后的抬手不再触发“打开面板”
+    sLeafLongPressSuppressTapUntil = [[NSDate date] timeIntervalSinceReferenceDate] + 1.5;
+    if (buttonIsCollapsed(button)) expandButton(button);
+    keepAliveApply(!sKeepAliveRequested, YES);
+    scheduleButtonCollapse(button);
+}
+
+static void attachLeafLongPress(UIButton *button, UIView *parentView) {
+    if (!button || !parentView) return;
+    for (UIGestureRecognizer *gr in [button.gestureRecognizers copy]) {
+        if ([gr isKindOfClass:UILongPressGestureRecognizer.class]) [button removeGestureRecognizer:gr];
+    }
+    Class targetClass = parentView.class;
+    if (!class_getInstanceMethod(targetClass, @selector(antforestHandleLeafLongPress:))) {
+        class_addMethod(targetClass, @selector(antforestHandleLeafLongPress:), (IMP)handleLeafLongPress, "v@:@");
+    }
+    UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:parentView action:@selector(antforestHandleLeafLongPress:)];
+    longPress.minimumPressDuration = 0.8; // 长按约 1 秒触发，与拖动/点击区分
+    longPress.allowableMovement = 12;
+    [button addGestureRecognizer:longPress];
+}
+
+static void keepAliveInstall(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        // 来电/其他 App 抢占音频后恢复播放
+        [center addObserverForName:AVAudioSessionInterruptionNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+            NSInteger type = [note.userInfo[AVAudioSessionInterruptionTypeKey] integerValue];
+            if (type == AVAudioSessionInterruptionTypeEnded && sKeepAliveRequested) keepAliveAudioStart();
+        }];
+        [center addObserverForName:AVAudioSessionMediaServicesWereResetNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+            if (sKeepAliveRequested) keepAliveAudioStart();
+        }];
+        [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+            if (sKeepAliveRequested) keepAliveAudioStart();
+            keepAliveRefreshBadge();
+        }];
+        [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+            if (sKeepAliveRequested) keepAliveAudioStart();
+        }];
+    });
+    // 重启支付宝后恢复上次的长按状态
+    sKeepAliveRequested = keepAliveEnabled();
+    if (sKeepAliveRequested) {
+        dispatch_async(dispatch_get_main_queue(), ^{ keepAliveAudioStart(); });
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{ keepAliveRefreshBadge(); });
+}
+
 static UIButton *createLeafButtonInView(UIView *parentView, BOOL reveal) {
     if (!parentView) return nil;
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -3628,6 +3806,7 @@ static UIButton *createLeafButtonInView(UIView *parentView, BOOL reveal) {
     [button setImage:image forState:UIControlStateNormal];
     [parentView addSubview:button];
     [button addAction:[UIAction actionWithHandler:^(__kindof UIAction * _Nonnull action) {
+        if ([[NSDate date] timeIntervalSinceReferenceDate] < sLeafLongPressSuppressTapUntil) return; // 长按切换常驻后台后的抬手不打开面板
         if (buttonIsCollapsed(button)) { expandButton(button); scheduleButtonCollapse(button); }
         else showLogPanel(button);
     }] forControlEvents:UIControlEventTouchUpInside];
@@ -3635,6 +3814,8 @@ static UIButton *createLeafButtonInView(UIView *parentView, BOOL reveal) {
     CGFloat savedY = [[NSUserDefaults standardUserDefaults] floatForKey:AntForestButtonYKey];
     if (savedX > 0 && savedY > 0) button.center = CGPointMake(savedX * parentView.bounds.size.width, savedY * parentView.bounds.size.height);
     attachLeafPan(button, parentView);
+    attachLeafLongPress(button, parentView);
+    keepAliveRefreshBadge();
     if (reveal) scheduleButtonCollapse(button);
     else setButtonCollapsed(button, YES, NO);
     return button;
@@ -3670,6 +3851,8 @@ static void ensureLeafOnActiveWindow(BOOL reveal) {
                 keep.frame = CGRectMake(targetWindow.bounds.size.width - 64, targetWindow.safeAreaInsets.top + 160, 48, 48);
             }
             attachLeafPan(keep, targetWindow);
+            attachLeafLongPress(keep, targetWindow);
+            keepAliveRefreshBadge();
         }
         if (reveal) {
             expandButton(keep);
@@ -3816,6 +3999,7 @@ static void initializeManager(void) {
     manager.enableAutoDodoTasks = [defaults objectForKey:@"enableAutoDodoTasks"] ? [defaults boolForKey:@"enableAutoDodoTasks"] : YES;
     manager.enableAutoFarmTasks = [defaults objectForKey:@"enableAutoFarmTasks"] ? [defaults boolForKey:@"enableAutoFarmTasks"] : YES;
     manager.enableAutoManor = [defaults objectForKey:@"enableAutoManor"] ? [defaults boolForKey:@"enableAutoManor"] : YES;
+    manager.enableManorHireFriend = [defaults objectForKey:@"enableManorHireFriend"] ? [defaults boolForKey:@"enableManorHireFriend"] : YES; // 可在“蚂蚁庄园雇佣好友”页关闭
     manager.enableAutoAntVillage = [defaults objectForKey:@"enableAutoAntVillage"] ? [defaults boolForKey:@"enableAutoAntVillage"] : YES;
     manager.enableAutoPatrol = NO;
     manager.enableAutoPatrolNew = [defaults objectForKey:@"enableAutoPatrolNew"] ? [defaults boolForKey:@"enableAutoPatrolNew"] : YES;
@@ -4896,6 +5080,7 @@ static void installHooks(void) {
         }
         if (!shouldInstall) return;
         initializeManager();
+        keepAliveInstall();
         installEarlyLeafHooks();
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *notification) {
             shouldRevealLeafOnNextForestAppearance = YES;

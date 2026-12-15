@@ -81,6 +81,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (assign, nonatomic) BOOL enableAutoAIFish; // AI摸鱼自动任务与摸鱼次数
 @property (assign, nonatomic) BOOL enableAutoDodoTasks; // 神奇物种自动做任务与领抽卡道具
 @property (assign, nonatomic) BOOL enableAutoFarmTasks; // 芭芭农场做任务集肥料与小鸡肥料自动领取
+@property (assign, nonatomic) BOOL enableManorHireFriend; // 蚂蚁庄园是否自动雇佣好友小鸡（关闭后仅喂食/召回/驱赶，不再发起雇佣）
 @property (assign, nonatomic) BOOL enableAutoManor; // 蚂蚁庄园全自动日常（签到、小课堂答题、领饲料、喂小鸡与收肥料）
 @property (assign, nonatomic) BOOL enableAutoEcoLife; // 光盘行动与绿色生活打卡（森林首页后台纯 RPC）
 @property (nonatomic, weak) id manorBridge; // 蚂蚁庄园 H5 Bridge
@@ -162,6 +163,7 @@ NS_ASSUME_NONNULL_BEGIN
 -(void)closeManorTaskPanelOnWebView;
 -(void)enterManorFarm;
 -(void)checkAndRunManorAutomations;
+-(void)cancelManorHireScan; // 关闭“自动雇佣好友小鸡”时终止进行中的雇佣探测
 -(void)runManorBackgroundMonitor;
 -(void)signManorDaily;
 -(void)answerManorClassroomQuestion;
