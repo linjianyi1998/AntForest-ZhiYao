@@ -11121,7 +11121,7 @@ static BOOL sAFLogFlushScheduled = NO;
             if (!data) return;
             NSFileManager *fm = [NSFileManager defaultManager];
             NSDictionary *attrs = [fm attributesOfItemAtPath:path error:nil];
-            if (attrs.fileSize.longLongValue > 4 * 1024 * 1024) {
+            if (attrs.fileSize > 4ULL * 1024ULL * 1024ULL) {
                 // 写满 4MB 就滚动：旧日志改名为 .1，只保留一份
                 NSString *oldPath = [path stringByAppendingString:@".1"];
                 if ([fm fileExistsAtPath:oldPath]) [fm removeItemAtPath:oldPath error:nil];

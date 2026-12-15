@@ -3885,6 +3885,8 @@ static void keepAliveRefreshBadge(void) {
     }
 }
 
+static void keepAliveEndBackgroundTask(void);
+
 static void keepAliveApply(BOOL enabled, BOOL announce) {
     sKeepAliveRequested = enabled;
     [NSUserDefaults.standardUserDefaults setBool:enabled forKey:kKeepAliveDefaultsKey];
@@ -3926,22 +3928,25 @@ static void attachLeafLongPress(UIButton *button, UIView *parentView) {
 }
 
 // 进入后台时申请一个后台任务；系统给的时间快用完时续一个新的，配合静音音频让进程一直活着
-static UIBackgroundTaskIdentifier sKeepAliveBgTask = UIBackgroundTaskInvalid;
+// （UIBackgroundTaskInvalid 是运行期常量，不能当静态变量初值，所以用单独的标记表示任务是否有效）
+static UIBackgroundTaskIdentifier sKeepAliveBgTask = 0;
+static BOOL sKeepAliveBgTaskActive = NO;
 
 static void keepAliveEndBackgroundTask(void) {
-    UIBackgroundTaskIdentifier task = sKeepAliveBgTask;
-    sKeepAliveBgTask = UIBackgroundTaskInvalid;
-    if (task != UIBackgroundTaskInvalid) [UIApplication.sharedApplication endBackgroundTask:task];
+    if (!sKeepAliveBgTaskActive) return;
+    sKeepAliveBgTaskActive = NO;
+    [UIApplication.sharedApplication endBackgroundTask:sKeepAliveBgTask];
 }
 
 static void keepAliveBeginBackgroundTask(void) {
-    if (!sKeepAliveRequested || sKeepAliveBgTask != UIBackgroundTaskInvalid) return;
+    if (!sKeepAliveRequested || sKeepAliveBgTaskActive) return;
     sKeepAliveBgTask = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"AntForestPortKeepAlive" expirationHandler:^{
         keepAliveEndBackgroundTask();
         if (!sKeepAliveRequested) return;
         keepAliveAudioStart();
         keepAliveBeginBackgroundTask();
     }];
+    sKeepAliveBgTaskActive = (sKeepAliveBgTask != UIBackgroundTaskInvalid);
 }
 
 static void keepAliveInstall(void) {
