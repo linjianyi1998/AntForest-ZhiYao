@@ -4,7 +4,7 @@ source_file="$(dirname "$0")/../antforest/AntForestManager.m"
 
 echo "[1/3] Checking every H5 rpc goes through the queue..."
 grep -Fq 'static void rpcQueueEnqueue(id bridge, NSString *msg, NSString *url) {' "$source_file"
-grep -Fq 'rpcQueueEnqueue(bridge, msg, url);' "$source_file"
+grep -Fq 'rpcQueueEnqueue(targetBridge, msg, targetUrl);' "$source_file"
 
 echo "[2/3] Checking the queue spaces requests and drops rapid duplicates..."
 grep -Fq 'kRPCQueueMinInterval' "$source_file"
