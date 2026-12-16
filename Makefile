@@ -29,6 +29,7 @@ test:
 	sh tests/check_changelog.sh
 	sh tests/check_settings_layout.sh
 	sh tests/check_village_stall_options.sh
+	sh tests/check_ui_polish.sh
 
 $(TARGET): $(SOURCES)
 	@mkdir -p build

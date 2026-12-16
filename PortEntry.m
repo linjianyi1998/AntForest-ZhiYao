@@ -2534,7 +2534,10 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
                 @"【设置页排版修复】修正合并后“定时收取设置”与“真爱树攒能量”卡片重叠、卡片之间露出半行文字的问题；现在按“静默期说明 → 收取节奏档位 → 风控保护冷却 → 能量优先静默期 → 真爱树攒能量 → 定时收取设置 → 步数模拟设置…”顺序完整排列。",
                 @"【点击树叶改为半屏显示】点击绿叶打开功能面板时默认以半屏弹出，可上拉展开为全屏。",
                 @"【蚂蚁新村：收摊重摆时长可选】由固定满 6 小时收摊改为可在 2–6 小时之间选择（默认 6 小时），摊摆满所选时长就自动收摊并回到原好友家重摆。",
-                @"【蚂蚁新村：请走超时好友开关】设置页新增“蚂蚁新村请走超时好友”开关（默认开启），关闭后不再自动请走自己家摆满 121 分钟的好友小摊。"
+                @"【蚂蚁新村：请走超时好友开关】设置页新增“蚂蚁新村请走超时好友”开关（默认开启），关闭后不再自动请走自己家摆满 121 分钟的好友小摊。",
+                @"【设置页：真爱树卡片去掉多余箭头】“真爱树攒能量（每日一次）”卡片右侧只保留开关，不再叠加向右箭头与开关重合。"
+,
+                @"【修复日志面板按钮重影】面板已打开或重复点击绿叶时不再叠加弹出第二个面板，顶部按钮不会再出现重影。"
             ]
         },
         @{
@@ -2757,7 +2760,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     self.quietWindowButton = quietWindow;
 
     NSString *loveTreeDetail = [NSString stringWithFormat:@"每日自动攒一次能量 · 当前「%@」；攒完自动领奖；未开通的账号自动过滤", [AntForestManager.sharedInstance loveTreeStatusDescription]];
-    UIButton *loveTree = [self settingsButtonWithTitle:@"真爱树攒能量（每日一次）" detail:loveTreeDetail icon:@"heart.fill" action:@selector(showLoveTreeOptions)];
+    UIButton *loveTree = [self settingsButtonWithTitle:@"真爱树攒能量（每日一次）" detail:loveTreeDetail icon:@"heart.fill" action:@selector(showLoveTreeOptions) showChevron:NO];
     self.loveTreeButton = loveTree;
     UISwitch *loveTreeSwitch = [[UISwitch alloc] init]; loveTreeSwitch.on = AntForestManager.sharedInstance.enableLoveTreeDonate; loveTreeSwitch.translatesAutoresizingMaskIntoConstraints = NO; [loveTreeSwitch addTarget:self action:@selector(toggleLoveTreeDonate:) forControlEvents:UIControlEventValueChanged]; [loveTree addSubview:loveTreeSwitch];
 
@@ -2936,7 +2939,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     ]];
 }
 
-- (UIButton *)settingsButtonWithTitle:(NSString *)title detail:(NSString *)detail icon:(NSString *)icon action:(SEL)action {
+- (UIButton *)settingsButtonWithTitle:(NSString *)title detail:(NSString *)detail icon:(NSString *)icon action:(SEL)action showChevron:(BOOL)showChevron {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem]; button.backgroundColor = UIColor.systemBackgroundColor; button.layer.cornerRadius = 16; button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft; button.translatesAutoresizingMaskIntoConstraints = NO; if (action) [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     UIImageView *image = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icon]]; image.tintColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0]; image.translatesAutoresizingMaskIntoConstraints = NO;
     UILabel *titleLabel = [[UILabel alloc] init]; titleLabel.text = title; titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold]; titleLabel.textColor = UIColor.labelColor; titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2945,7 +2948,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     detailLabel.numberOfLines = 2;
     detailLabel.adjustsFontSizeToFitWidth = YES;
     detailLabel.minimumScaleFactor = 0.75;
-    UIImageView *chevron = action ? [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"]] : nil; chevron.tintColor = UIColor.systemGray3Color; chevron.translatesAutoresizingMaskIntoConstraints = NO;
+    UIImageView *chevron = (showChevron && action) ? [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"]] : nil; chevron.tintColor = UIColor.systemGray3Color; chevron.translatesAutoresizingMaskIntoConstraints = NO;
     [button addSubview:image]; [button addSubview:titleLabel]; [button addSubview:detailLabel]; if (chevron) [button addSubview:chevron];
     [NSLayoutConstraint activateConstraints:@[
         [image.leadingAnchor constraintEqualToAnchor:button.leadingAnchor constant:18], [image.centerYAnchor constraintEqualToAnchor:button.centerYAnchor], [image.widthAnchor constraintEqualToConstant:22], [image.heightAnchor constraintEqualToConstant:22],
@@ -2956,6 +2959,10 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     ]];
     if (chevron) [NSLayoutConstraint activateConstraints:@[[chevron.trailingAnchor constraintEqualToAnchor:button.trailingAnchor constant:-18], [chevron.centerYAnchor constraintEqualToAnchor:button.centerYAnchor]]];
     return button;
+}
+
+- (UIButton *)settingsButtonWithTitle:(NSString *)title detail:(NSString *)detail icon:(NSString *)icon action:(SEL)action {
+    return [self settingsButtonWithTitle:title detail:detail icon:icon action:action showChevron:YES];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -3984,13 +3991,19 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
 @end
 
 static void showLogPanel(UIButton *button) {
+    static __weak AntForestLogPanel *sActiveLogPanel = nil;
+    if (sActiveLogPanel && sActiveLogPanel.presentingViewController) return; // 面板已打开，避免重复叠加
     UIResponder *responder = button;
     while (responder && ![responder isKindOfClass:[UIViewController class]]) responder = responder.nextResponder;
     UIViewController *presenter = (UIViewController *)responder;
     if (!presenter) presenter = [UIApplication sharedApplication].keyWindow.rootViewController;
+    for (UIViewController *vc = presenter; vc; vc = vc.presentedViewController) {
+        if ([vc isKindOfClass:[AntForestLogPanel class]]) return; // 已有日志面板（含正在弹出），不重复创建造成按钮重影
+    }
     while (presenter.presentedViewController) presenter = presenter.presentedViewController;
     if (!presenter) return;
     AntForestLogPanel *panel = [[AntForestLogPanel alloc] init];
+    sActiveLogPanel = panel;
     panel.modalPresentationStyle = UIModalPresentationPageSheet;
     if (@available(iOS 15.0, *)) {
         // 默认半屏打开，可上拉展开为全屏
