@@ -20,6 +20,7 @@ static UIColor *afThemeColor(uint32_t rgb, CGFloat alpha) {
                            alpha:alpha];
 }
 
+static CGColorRef afThemeCGColor(uint32_t rgb, CGFloat alpha) { UIColor *c = afThemeColor(rgb, alpha); return c.CGColor; }
 static UIColor *afInkColor(void) { return afThemeColor(0x19384D, 1.0); }
 static UIColor *afMutedColor(void) { return afThemeColor(0x5D7C8F, 1.0); }
 static UIColor *afDeepTeal(void) { return afThemeColor(0x147D69, 1.0); }
@@ -28,13 +29,15 @@ static UIColor *afAccentBlue(void) { return afThemeColor(0x2F9FE6, 1.0); }
 static UIColor *afAccentOrange(void) { return afThemeColor(0xFF8B54, 1.0); }
 static UIColor *afAccentPurple(void) { return afThemeColor(0x7D7BF0, 1.0); }
 
+static UIColor *afAlpha(UIColor *color, CGFloat alpha) { return [color colorWithAlphaComponent:alpha]; }
+
 static void afGlassCard(UIView *view, CGFloat radius) {
     if (!view) return;
     view.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.78];
     view.layer.cornerRadius = radius;
     view.layer.borderWidth = 1.0;
     view.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.88].CGColor;
-    view.layer.shadowColor = afThemeColor(0x1E5670, 1.0).CGColor;
+    view.layer.shadowColor = afThemeCGColor(0x1E5670, 1.0);
     view.layer.shadowOpacity = 0.10;
     view.layer.shadowRadius = 14.0;
     view.layer.shadowOffset = CGSizeMake(0, 6);
@@ -80,9 +83,9 @@ static void afStyleSegmented(UISegmentedControl *seg) {
 
         _baseGradient = [CAGradientLayer layer];
         _baseGradient.colors = @[
-            (id)afThemeColor(0xB9E4FF, 1.0).CGColor,
-            (id)afThemeColor(0xDDF5F6, 1.0).CGColor,
-            (id)afThemeColor(0xF1FBF4, 1.0).CGColor,
+            (id)afThemeCGColor(0xB9E4FF, 1.0),
+            (id)afThemeCGColor(0xDDF5F6, 1.0),
+            (id)afThemeCGColor(0xF1FBF4, 1.0),
         ];
         _baseGradient.locations = @[@0.0, @0.48, @1.0];
         _baseGradient.startPoint = CGPointMake(0.12, 0.0);
@@ -91,8 +94,8 @@ static void afStyleSegmented(UISegmentedControl *seg) {
 
         NSArray<UIColor *> *glowColors = @[
             [UIColor colorWithWhite:1.0 alpha:0.82],
-            [afAccentGreen() colorWithAlphaComponent:0.26],
-            [afAccentBlue() colorWithAlphaComponent:0.22],
+            afAlpha(afAccentGreen(), 0.26),
+            afAlpha(afAccentBlue(), 0.22),
         ];
         NSMutableArray<CAGradientLayer *> *glows = [NSMutableArray array];
         for (UIColor *c in glowColors) {
@@ -108,11 +111,13 @@ static void afStyleSegmented(UISegmentedControl *seg) {
         _glowLayers = glows;
 
         _hillBack = [CAShapeLayer layer];
-        _hillBack.fillColor = [afAccentGreen() colorWithAlphaComponent:0.16].CGColor;
+        UIColor *hillBackColor = afAlpha(afAccentGreen(), 0.16);
+        _hillBack.fillColor = hillBackColor.CGColor;
         [self.layer addSublayer:_hillBack];
 
         _hillFront = [CAShapeLayer layer];
-        _hillFront.fillColor = [afThemeColor(0x8DDDC4, 1.0) colorWithAlphaComponent:0.24].CGColor;
+        UIColor *hillFrontColor = afAlpha(afThemeColor(0x8DDDC4, 1.0), 0.24);
+        _hillFront.fillColor = hillFrontColor.CGColor;
         [self.layer addSublayer:_hillFront];
     }
     return self;
@@ -2666,7 +2671,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     // 顶部版本卡片
     UIView *headerCard = [[UIView alloc] init];
     afGlassCard(headerCard, 20);
-    headerCard.backgroundColor = [afAccentGreen() colorWithAlphaComponent:0.15];
+    headerCard.backgroundColor = afAlpha(afAccentGreen(), 0.15);
     headerCard.translatesAutoresizingMaskIntoConstraints = NO;
 
     UIImageView *badgeIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"sparkles"]];
@@ -2788,7 +2793,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
 
     UIView *divider = [[UIView alloc] init];
-    divider.backgroundColor = [afMutedColor() colorWithAlphaComponent:0.16];
+    divider.backgroundColor = afAlpha(afMutedColor(), 0.16);
     divider.alpha = 0.35;
     divider.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -2919,7 +2924,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     
     UIView *quietTipCard = [[UIView alloc] init];
     afGlassCard(quietTipCard, 20);
-    quietTipCard.backgroundColor = [afAccentGreen() colorWithAlphaComponent:0.13];
+    quietTipCard.backgroundColor = afAlpha(afAccentGreen(), 0.13);
     quietTipCard.translatesAutoresizingMaskIntoConstraints = NO;
     UIImageView *quietIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"clock.fill"]];
     quietIcon.tintColor = afDeepTeal();
@@ -3137,7 +3142,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     if (action) [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
 
     UIView *iconBadge = [[UIView alloc] init];
-    iconBadge.backgroundColor = [afAccentGreen() colorWithAlphaComponent(0.14)];
+    iconBadge.backgroundColor = afAlpha(afAccentGreen(), 0.14);
     iconBadge.layer.cornerRadius = 13;
     iconBadge.layer.borderWidth = 1;
     iconBadge.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.65].CGColor;
@@ -3170,7 +3175,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     detailLabel.minimumScaleFactor = 0.75;
 
     UIImageView *chevron = (showChevron && action) ? [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"]] : nil;
-    chevron.tintColor = [afMutedColor() colorWithAlphaComponent:0.6];
+    chevron.tintColor = afAlpha(afMutedColor(), 0.6);
     chevron.userInteractionEnabled = NO;
     chevron.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -3496,7 +3501,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     self.selectedCategory = 0;
 
     UIView *grabber = [[UIView alloc] init];
-    grabber.backgroundColor = [afMutedColor() colorWithAlphaComponent:0.35];
+    grabber.backgroundColor = afAlpha(afMutedColor(), 0.35);
     grabber.layer.cornerRadius = 2.5;
     grabber.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -3565,7 +3570,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     toggleCapsule.layer.cornerRadius = 19;
     toggleCapsule.layer.borderWidth = 1;
     toggleCapsule.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.9].CGColor;
-    toggleCapsule.layer.shadowColor = afThemeColor(0x1E5670, 1.0).CGColor;
+    toggleCapsule.layer.shadowColor = afThemeCGColor(0x1E5670, 1.0);
     toggleCapsule.layer.shadowOpacity = 0.10;
     toggleCapsule.layer.shadowRadius = 10;
     toggleCapsule.layer.shadowOffset = CGSizeMake(0, 4);
@@ -3573,13 +3578,13 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     [toggleCapsule addTarget:self action:@selector(toggleSwitchesPanel) forControlEvents:UIControlEventTouchUpInside];
 
     UIView *leftLine = [[UIView alloc] init];
-    leftLine.backgroundColor = [afAccentGreen() colorWithAlphaComponent:0.8];
+    leftLine.backgroundColor = afAlpha(afAccentGreen(), 0.8);
     leftLine.layer.cornerRadius = 1;
     leftLine.userInteractionEnabled = NO;
     leftLine.translatesAutoresizingMaskIntoConstraints = NO;
 
     UIView *rightLine = [[UIView alloc] init];
-    rightLine.backgroundColor = [afAccentGreen() colorWithAlphaComponent:0.8];
+    rightLine.backgroundColor = afAlpha(afAccentGreen(), 0.8);
     rightLine.layer.cornerRadius = 1;
     rightLine.userInteractionEnabled = NO;
     rightLine.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3865,7 +3870,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     btn.layer.borderWidth = 1;
     btn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.76];
     btn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.9].CGColor;
-    btn.layer.shadowColor = afThemeColor(0x1E5670, 1.0).CGColor;
+    btn.layer.shadowColor = afThemeCGColor(0x1E5670, 1.0);
     btn.layer.shadowOpacity = 0.08;
     btn.layer.shadowRadius = 10;
     btn.layer.shadowOffset = CGSizeMake(0, 4);
@@ -4009,7 +4014,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     imageView.contentMode = UIViewContentModeScaleAspectFit;
     if (size <= 26) {
         UIView *badge = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 34, 34)];
-        badge.backgroundColor = [afAccentGreen() colorWithAlphaComponent:0.15];
+        badge.backgroundColor = afAlpha(afAccentGreen(), 0.15);
         badge.layer.cornerRadius = 12;
         badge.layer.borderWidth = 1;
         badge.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.65].CGColor;
@@ -4032,7 +4037,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     btn.layer.cornerRadius = 17.5;
     btn.layer.borderWidth = 1;
     btn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.92].CGColor;
-    btn.layer.shadowColor = afThemeColor(0x1E5670, 1.0).CGColor;
+    btn.layer.shadowColor = afThemeCGColor(0x1E5670, 1.0);
     btn.layer.shadowOpacity = 0.12;
     btn.layer.shadowRadius = 8;
     btn.layer.shadowOffset = CGSizeMake(0, 3);
