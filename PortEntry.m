@@ -2536,7 +2536,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
                 @"【蚂蚁新村：收摊重摆时长可选】由固定满 6 小时收摊改为可在 2–6 小时之间选择（默认 6 小时），摊摆满所选时长就自动收摊并回到原好友家重摆。",
                 @"【蚂蚁新村：请走超时好友开关】设置页新增“蚂蚁新村请走超时好友”开关（默认开启），关闭后不再自动请走自己家摆满 121 分钟的好友小摊。",
                 @"【设置页：真爱树卡片去掉多余箭头】“真爱树攒能量（每日一次）”卡片右侧只保留开关，不再叠加向右箭头与开关重合。",
-                @"【修复日志面板按钮重影】面板已打开或重复点击绿叶时不再叠加弹出第二个面板，顶部按钮不会再出现重影。"
+                @"【修复日志面板按钮重影】面板已打开或重复点击绿叶时不再叠加弹出第二个面板，顶部按钮不会再出现重影。",
+                @"【常用开关展开不再挤压】半屏时展开“常用开关”会把面板临时加高（约 630 高度，可再上拉到全屏），“后台循环”等四行开关完整显示不再被压缩或遮挡；收起后恢复半屏。"
             ]
         },
         @{
@@ -3658,6 +3659,35 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     }
 }
 
+// 展开常用开关时把半屏面板临时加高，避免 4 行开关在矮面板里被压缩/遮挡
+- (void)updateSheetDetentForSwitches {
+    if (@available(iOS 15.0, *)) {
+        UISheetPresentationController *sheet = self.sheetPresentationController;
+        if (!sheet) return;
+        if (@available(iOS 16.0, *)) {
+            UISheetPresentationControllerDetent *expandedDetent = [UISheetPresentationControllerDetent customDetentWithIdentifier:@"antForestSwitchesExpanded" resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
+                return MIN(context.maximumDetentValue, 630.0);
+            }];
+            __weak typeof(self) weakSelf = self;
+            [sheet animateChanges:^{
+                typeof(self) strongSelf = weakSelf;
+                if (!strongSelf) return;
+                if (strongSelf.switchesExpanded) {
+                    sheet.detents = @[[UISheetPresentationControllerDetent mediumDetent], expandedDetent, [UISheetPresentationControllerDetent largeDetent]];
+                    sheet.selectedDetentIdentifier = @"antForestSwitchesExpanded";
+                } else {
+                    sheet.detents = @[[UISheetPresentationControllerDetent mediumDetent], [UISheetPresentationControllerDetent largeDetent]];
+                    sheet.selectedDetentIdentifier = UISheetPresentationControllerDetentIdentifierMedium;
+                }
+            }];
+        } else {
+            [sheet animateChanges:^{
+                sheet.selectedDetentIdentifier = self.switchesExpanded ? UISheetPresentationControllerDetentIdentifierLarge : UISheetPresentationControllerDetentIdentifierMedium;
+            }];
+        }
+    }
+}
+
 - (void)toggleSwitchesPanel {
     self.switchesExpanded = !self.switchesExpanded;
     self.switchToggleLabel.text = self.switchesExpanded ? @"▲  常用开关  ▲" : @"▼  常用开关  ▼";
@@ -3665,6 +3695,10 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
         self.switchCard.hidden = !self.switchesExpanded;
         [self.view layoutIfNeeded];
     }];
+    [self updateSheetDetentForSwitches];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self.view layoutIfNeeded];
+    });
 }
 
 - (void)showQuickWater {
