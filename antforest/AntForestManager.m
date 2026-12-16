@@ -5316,6 +5316,20 @@ static NSTimeInterval sLastPvpRewardClaimAt = 0;
     // 严禁篡改为 ANTFOREST_ENERGY_SIGN，否则服务端报 1400000004 签到实例不存在！
     NSString *scene = sceneCode.length ? sceneCode : @"ANTFOREST_ENERGY_TASK_SIGN";
     NSString *effectiveSignId = signId.length ? signId : @"";
+    initDailyTaskCache();
+    static NSMutableDictionary<NSString *, NSNumber *> *sLastSignSendAtByKey = nil;
+    NSString *signThrottleKey = [NSString stringWithFormat:@"%@|%@", scene, effectiveSignId];
+    NSTimeInterval signSendNow = [[NSDate date] timeIntervalSince1970];
+    @synchronized(self) {
+        if ([gDailyCompletedTasks containsObject:@"SIGN_TODAY"]) return;
+        if (!sLastSignSendAtByKey) sLastSignSendAtByKey = [NSMutableDictionary dictionary];
+        NSTimeInterval prevSignSend = [sLastSignSendAtByKey[signThrottleKey] doubleValue];
+        if (prevSignSend > 0 && signSendNow - prevSignSend < 2.0) {
+            NSLog(@"[AntForestPort] 跳过重复签到请求（%.2fs 内已发送）", signSendNow - prevSignSend);
+            return;
+        }
+        sLastSignSendAtByKey[signThrottleKey] = @(signSendNow);
+    }
     
     // 1. 标准 antiep.sign RPC（能量任务签到实体）
     // 即使 effectiveSignId 暂时为空，也立即发送基础签到 RPC，确保服务端能触发默认签到或返回实例
@@ -6721,6 +6735,26 @@ static void silentlyPrefetchTaskUrl(NSString *jumpUrl) {
             sHasPerformedWorkInCurrentVitalityRound = YES;
             
             if ([action isEqualToString:@"sign"]) {
+                BOOL signAlreadyDone = NO;
+                @synchronized(self) {
+                    signAlreadyDone = [gDailyCompletedTasks containsObject:@"SIGN_TODAY"];
+                }
+                if (signAlreadyDone) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        [self executeNextVitalityTask];
+                    });
+                    return;
+                }
+                static NSTimeInterval sLastSignExecuteAt = 0;
+                NSTimeInterval signExecNow = [[NSDate date] timeIntervalSince1970];
+                if (signExecNow - sLastSignExecuteAt < 2.0) {
+                    // 同一秒内被重复入队的签到任务：直接出队跳过，避免重复请求与重复日志
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                        [self executeNextVitalityTask];
+                    });
+                    return;
+                }
+                sLastSignExecuteAt = signExecNow;
                 NSString *signId = [item[@"signId"] isKindOfClass:NSString.class] ? [item[@"signId"] copy] : @"";
                 NSString *signScene = [item[@"sceneCode"] isKindOfClass:NSString.class] ? [item[@"sceneCode"] copy] : @"ANTFOREST_ENERGY_TASK_SIGN";
                 if (!signId.length) {
@@ -7904,6 +7938,16 @@ static NSInteger extractTaskBrowseSeconds(NSDictionary *baseInfo, NSDictionary *
                     if (!alreadySigned) {
                         [gDailyCompletedTasks addObject:@"SIGN_TODAY"];
                         saveDailyTaskCache();
+                    }
+                    // 签到成功后移除队列中重复入队的签到任务，避免再发一次签到请求
+                    NSMutableIndexSet *dupSignIndexes = [NSMutableIndexSet indexSet];
+                    [vitalityTaskQueue enumerateObjectsUsingBlock:^(id obj, NSUInteger idx, BOOL *stop) {
+                        if ([obj isKindOfClass:NSDictionary.class] && [obj[@"action"] isEqualToString:@"sign"]) {
+                            [dupSignIndexes addIndex:idx];
+                        }
+                    }];
+                    if (dupSignIndexes.count > 0) {
+                        [vitalityTaskQueue removeObjectsAtIndexes:dupSignIndexes];
                     }
                 }
                 if ([self.lastRpcOperationType containsString:@"sign"]) {
@@ -10111,6 +10155,16 @@ static NSTimeInterval sLastManorSubFarmReceivedAt = 0;
 
 - (void)feedManorChicken {
     if (!self.enableAutoManor || isManorRiskRestricted()) return;
+    NSInteger knownFoodStock = self.lastManorFoodStock;
+    if (knownFoodStock > 0 && knownFoodStock < 180) {
+        static NSTimeInterval lastLowFoodGuardLogAt = 0;
+        NSTimeInterval guardNow = [[NSDate date] timeIntervalSince1970];
+        if (guardNow - lastLowFoodGuardLogAt > 300.0) {
+            lastLowFoodGuardLogAt = guardNow;
+            [self recordStage:[NSString stringWithFormat:@"蚂蚁庄园：饲料存量不足 180g（当前 %ldg），暂不投喂，等待签到或任务补充饲料", (long)knownFoodStock]];
+        }
+        return;
+    }
     if (self.isManorChickenEating) {
         [self recordStage:@"蚂蚁庄园：小鸡当前正在进食中，暂无需投喂"];
         return;
@@ -11253,10 +11307,12 @@ static BOOL isSafeManorDrawTask(NSString *bizKey, NSString *title, NSString *des
                         });
                     });
                 } else if (foodStock > 0) {
-                    [self recordStage:[NSString stringWithFormat:@"蚂蚁庄园：检测到小鸡饭盆空闲，背包存量不足 180g（当前 %ldg），尝试投喂...", (long)foodStock]];
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(feedDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                        [self feedManorChicken];
-                    });
+                    static NSTimeInterval lastManorLowFoodLogAt = 0;
+                    NSTimeInterval lowFoodNow = [[NSDate date] timeIntervalSince1970];
+                    if (lowFoodNow - lastManorLowFoodLogAt > 300.0) {
+                        lastManorLowFoodLogAt = lowFoodNow;
+                        [self recordStage:[NSString stringWithFormat:@"蚂蚁庄园：小鸡饭盆空闲，但背包饲料不足 180g（当前 %ldg），暂不投喂，等待签到或任务补充后再喂", (long)foodStock]];
+                    }
                 } else {
                     [self recordStage:@"蚂蚁庄园：小鸡饭盆空闲，但背包饲料存量为 0g，需先做任务赚饲料"];
                 }

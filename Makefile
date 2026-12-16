@@ -31,6 +31,7 @@ test:
 	sh tests/check_village_stall_options.sh
 	sh tests/check_ui_polish.sh
 	sh tests/check_theme_ui.sh
+	sh tests/check_manor_feed_sign_dedupe.sh
 
 $(TARGET): $(SOURCES)
 	@mkdir -p build
