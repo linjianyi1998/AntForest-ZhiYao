@@ -17874,8 +17874,8 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
                 }
             }
 
-            // 2b. 请走自己家里已满 2 小时（121 分钟）的好友小摊
-            if (now - sAntVillageLastSendBackAt > 20.0) {
+            // 2b. 请走自己家里已满 2 小时（121 分钟）的好友小摊（可在设置里关闭）
+            if (self.enableAntVillageKickTimeout && now - sAntVillageLastSendBackAt > 20.0) {
                 long long nowMs = (long long)(now * 1000.0);
                 __weak typeof(self) weakSelf = self;
                 NSInteger sentCount = 0;
@@ -18180,10 +18180,13 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
             }
         }
 
-        // 5. 已停产小摊自动收摊，收摊后优先回到原好友家重新摆摊（原好友家无空位时才回退一键摆摊）
+        // 5. 摆满设定时长的小摊自动收摊，收摊后优先回到原好友家重新摆摊（原好友家无空位时才回退一键摆摊）
         NSArray *shopList = [res[@"astUserShopList"] isKindOfClass:NSArray.class] ? res[@"astUserShopList"] : nil;
         if (shopList.count) {
             long long nowMs = (long long)(now * 1000.0);
+            NSInteger stallHours = self.antVillageStallHours;
+            if (stallHours < 2 || stallHours > 6) stallHours = 6; // 默认 6 小时（停产上限），可设 2–6 小时
+            long long stallThresholdMs = (long long)stallHours * 3600LL * 1000LL;
             NSMutableArray<NSDictionary *> *expiredShops = [NSMutableArray array];
             NSInteger freeCount = 0;
             for (id sObj in shopList) {
@@ -18200,8 +18203,8 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
                     NSDictionary *rentEnv = [shop[@"rentLastEnv"] isKindOfClass:NSDictionary.class] ? shop[@"rentLastEnv"] : nil;
                     NSString *rentLastUser = [shop[@"rentLastUser"] isKindOfClass:NSString.class] ? shop[@"rentLastUser"] : @""; // 收摊前所在的好友
                     long long gmtLastRent = rentEnv[@"gmtLastRent"] ? [rentEnv[@"gmtLastRent"] longLongValue] : 0;
-                    // 摆摊满 6 小时（360 分钟）即已停产，自动收摊
-                    BOOL isExpired = (gmtLastRent > 0 && (nowMs - gmtLastRent >= 360LL * 60LL * 1000LL));
+                    // 摆满设定时长（2–6 小时，6 小时即停产）自动收摊重摆
+                    BOOL isExpired = (gmtLastRent > 0 && (nowMs - gmtLastRent >= stallThresholdMs));
                     if (shopId.length && billNo.length && isExpired && ![sAntVillageClosedShopsRecently containsObject:billNo]) {
                         [expiredShops addObject:@{@"shopId": shopId, @"billNo": billNo, @"friendUserId": rentLastUser}];
                     }
@@ -18211,7 +18214,7 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
             if (expiredShops.count > 0 && (now - sAntVillageLastCloseShopAt > 60.0)) {
                 sAntVillageLastCloseShopAt = now;
                 __weak typeof(self) weakSelf = self;
-                [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 检测到 %lu 个已停产小摊，自动收摊后将回到原好友家重新摆摊", (unsigned long)expiredShops.count]];
+                [self recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 检测到 %lu 个小摊已摆满 %ld 小时，自动收摊后将回到原好友家重新摆摊", (unsigned long)expiredShops.count, (long)stallHours]];
                 for (NSUInteger idx = 0; idx < expiredShops.count; idx++) {
                     NSString *shopId = expiredShops[idx][@"shopId"];
                     NSString *billNo = expiredShops[idx][@"billNo"];

@@ -268,6 +268,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // 蚂蚁新村（自动领木兰币、每日签到、加速产币、一键摆摊）
 @property (nonatomic, assign) BOOL enableAutoAntVillage;
+@property (nonatomic, assign) NSInteger antVillageStallHours; // 蚂蚁新村小摊摆满多少小时自动收摊重摆（2–6，默认 6）
+@property (nonatomic, assign) BOOL enableAntVillageKickTimeout; // 是否自动请走自己家已超时的好友小摊（默认开启）
 @property (nonatomic, weak, nullable) id villageBridge;
 
 @end

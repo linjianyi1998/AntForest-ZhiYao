@@ -1209,6 +1209,7 @@ static void installEarnEnergyCollector(id controller) {
 @property (nonatomic, strong) UIButton *manorHireButton;
 @property (nonatomic, strong) UILabel *speedModeDetailLabel;
 @property (nonatomic, strong) UIButton *riskCooldownButton;
+@property (nonatomic, strong) UIButton *villageStallHoursButton;
 @end
 
 @interface AntForestQuietWindowPanel : UIViewController <UITableViewDataSource, UITableViewDelegate>
@@ -2530,7 +2531,10 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
                 @"【日志写文件】日志写入沙盒 AntForestPort.log（4MB 滚动），每 10 分钟或收到内存警告时整理缓存。",
                 @"【自动识别桥接类】自动寻找并接管类名含 JsBridge 的 H5 桥接类，支付宝改名后仍可工作；接管继承方法时不再改父类实现。",
                 @"【抓包开关】功能设置最下方新增“抓包（记录 H5 请求）”与“查看抓包记录”，可复制已记录的请求与回包（最多 600 条）。",
-                @"【设置页排版修复】修正合并后“定时收取设置”与“真爱树攒能量”卡片重叠、卡片之间露出半行文字的问题；现在按“静默期说明 → 收取节奏档位 → 风控保护冷却 → 能量优先静默期 → 真爱树攒能量 → 定时收取设置 → 步数模拟设置…”顺序完整排列。"
+                @"【设置页排版修复】修正合并后“定时收取设置”与“真爱树攒能量”卡片重叠、卡片之间露出半行文字的问题；现在按“静默期说明 → 收取节奏档位 → 风控保护冷却 → 能量优先静默期 → 真爱树攒能量 → 定时收取设置 → 步数模拟设置…”顺序完整排列。",
+                @"【点击树叶改为半屏显示】点击绿叶打开功能面板时默认以半屏弹出，可上拉展开为全屏。",
+                @"【蚂蚁新村：收摊重摆时长可选】由固定满 6 小时收摊改为可在 2–6 小时之间选择（默认 6 小时），摊摆满所选时长就自动收摊并回到原好友家重摆。",
+                @"【蚂蚁新村：请走超时好友开关】设置页新增“蚂蚁新村请走超时好友”开关（默认开启），关闭后不再自动请走自己家摆满 121 分钟的好友小摊。"
             ]
         },
         @{
@@ -2858,8 +2862,13 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UIButton *manorHire = [self settingsButtonWithTitle:@"蚂蚁庄园雇佣好友" detail:manorHireDetail icon:@"person.2.fill" action:@selector(showManorHire)];
     self.manorHireButton = manorHire;
 
-    UIButton *antVillage = [self settingsButtonWithTitle:@"蚂蚁新村（木兰币与加速产币）" detail:@"领木兰币/签到/加速任务/停产收摊重摆/请走超时好友/自动贴罚单" icon:@"building.2.fill" action:nil];
+    UIButton *antVillage = [self settingsButtonWithTitle:@"蚂蚁新村（木兰币与加速产币）" detail:@"领木兰币/签到/加速任务/到期收摊重摆/自动贴罚单" icon:@"building.2.fill" action:nil];
     UISwitch *antVillageSwitch = [[UISwitch alloc] init]; antVillageSwitch.on = AntForestManager.sharedInstance.enableAutoAntVillage; antVillageSwitch.translatesAutoresizingMaskIntoConstraints = NO; [antVillageSwitch addTarget:self action:@selector(toggleAutoAntVillage:) forControlEvents:UIControlEventValueChanged]; [antVillage addSubview:antVillageSwitch];
+    UIButton *villageStallHours = [self settingsButtonWithTitle:@"蚂蚁新村收摊重摆时长" detail:@"" icon:@"timer" action:@selector(showVillageStallHoursPicker)];
+    self.villageStallHoursButton = villageStallHours;
+    [self updateVillageStallHoursDetail];
+    UIButton *villageKick = [self settingsButtonWithTitle:@"蚂蚁新村请走超时好友" detail:@"自动请走自己家摆满 121 分钟的好友小摊（关闭后不请走）" icon:@"person.crop.circle.badge.xmark" action:nil];
+    UISwitch *villageKickSwitch = [[UISwitch alloc] init]; villageKickSwitch.on = AntForestManager.sharedInstance.enableAntVillageKickTimeout; villageKickSwitch.translatesAutoresizingMaskIntoConstraints = NO; [villageKickSwitch addTarget:self action:@selector(toggleAntVillageKickTimeout:) forControlEvents:UIControlEventValueChanged]; [villageKick addSubview:villageKickSwitch];
     
     UIButton *patrolNew = [self settingsButtonWithTitle:@"新版保护地（大富翁）" detail:@"森林首页后台自动完成巡护步数任务、领机会、掷骰子并确认事件" icon:@"dice.fill" action:nil];
     UISwitch *patrolNewSwitch = [[UISwitch alloc] init]; patrolNewSwitch.on = AntForestManager.sharedInstance.enableAutoPatrolNew; patrolNewSwitch.translatesAutoresizingMaskIntoConstraints = NO; [patrolNewSwitch addTarget:self action:@selector(toggleAutoPatrolNew:) forControlEvents:UIControlEventValueChanged]; [patrolNew addSubview:patrolNewSwitch];
@@ -2871,7 +2880,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UISwitch *captureSwitch = [[UISwitch alloc] init]; captureSwitch.on = sRPCCaptureEnabled; captureSwitch.translatesAutoresizingMaskIntoConstraints = NO; [captureSwitch addTarget:self action:@selector(toggleRPCCapture:) forControlEvents:UIControlEventValueChanged]; [captureRow addSubview:captureSwitch];
     UIButton *captureLogRow = [self settingsButtonWithTitle:@"查看抓包记录" detail:@"复制或清空已记录的请求与回包" icon:@"list.bullet.rectangle" action:@selector(showRPCCapture)];
     
-    [contentView addSubview:quietTipCard]; [contentView addSubview:speedCard]; [contentView addSubview:riskCooldown]; [contentView addSubview:quietWindow]; [contentView addSubview:loveTree]; [contentView addSubview:schedule]; [contentView addSubview:step]; [contentView addSubview:water]; [contentView addSubview:rainGrant]; [contentView addSubview:revive]; [contentView addSubview:earn]; [contentView addSubview:ocean]; [contentView addSubview:oceanTasks]; [contentView addSubview:reward]; [contentView addSubview:aiFish]; [contentView addSubview:dodoTasks]; [contentView addSubview:farmTasks]; [contentView addSubview:goldenBean]; [contentView addSubview:manorTasks]; [contentView addSubview:manorHire]; [contentView addSubview:antVillage]; [contentView addSubview:patrolNew]; [contentView addSubview:ecoLife]; [contentView addSubview:captureRow]; [contentView addSubview:captureLogRow];
+    [contentView addSubview:quietTipCard]; [contentView addSubview:speedCard]; [contentView addSubview:riskCooldown]; [contentView addSubview:quietWindow]; [contentView addSubview:loveTree]; [contentView addSubview:schedule]; [contentView addSubview:step]; [contentView addSubview:water]; [contentView addSubview:rainGrant]; [contentView addSubview:revive]; [contentView addSubview:earn]; [contentView addSubview:ocean]; [contentView addSubview:oceanTasks]; [contentView addSubview:reward]; [contentView addSubview:aiFish]; [contentView addSubview:dodoTasks]; [contentView addSubview:farmTasks]; [contentView addSubview:goldenBean]; [contentView addSubview:manorTasks]; [contentView addSubview:manorHire]; [contentView addSubview:antVillage]; [contentView addSubview:villageStallHours]; [contentView addSubview:villageKick]; [contentView addSubview:patrolNew]; [contentView addSubview:ecoLife]; [contentView addSubview:captureRow]; [contentView addSubview:captureLogRow];
     [NSLayoutConstraint activateConstraints:@[
         [contentView.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor],
         [contentView.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor],
@@ -2900,7 +2909,9 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [manorTasks.topAnchor constraintEqualToAnchor:goldenBean.bottomAnchor constant:12], [manorTasks.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [manorTasks.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [manorTasks.heightAnchor constraintEqualToConstant:70],
         [manorHire.topAnchor constraintEqualToAnchor:manorTasks.bottomAnchor constant:12], [manorHire.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [manorHire.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [manorHire.heightAnchor constraintEqualToConstant:70],
         [antVillage.topAnchor constraintEqualToAnchor:manorHire.bottomAnchor constant:12], [antVillage.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [antVillage.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [antVillage.heightAnchor constraintEqualToConstant:70],
-        [patrolNew.topAnchor constraintEqualToAnchor:antVillage.bottomAnchor constant:12], [patrolNew.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [patrolNew.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [patrolNew.heightAnchor constraintEqualToConstant:70],
+        [villageStallHours.topAnchor constraintEqualToAnchor:antVillage.bottomAnchor constant:12], [villageStallHours.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [villageStallHours.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [villageStallHours.heightAnchor constraintEqualToConstant:70],
+        [villageKick.topAnchor constraintEqualToAnchor:villageStallHours.bottomAnchor constant:12], [villageKick.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [villageKick.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [villageKick.heightAnchor constraintEqualToConstant:70],
+        [patrolNew.topAnchor constraintEqualToAnchor:villageKick.bottomAnchor constant:12], [patrolNew.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [patrolNew.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [patrolNew.heightAnchor constraintEqualToConstant:70],
         [ecoLife.topAnchor constraintEqualToAnchor:patrolNew.bottomAnchor constant:12], [ecoLife.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [ecoLife.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [ecoLife.heightAnchor constraintEqualToConstant:70],
         [captureRow.topAnchor constraintEqualToAnchor:ecoLife.bottomAnchor constant:12], [captureRow.leadingAnchor constraintEqualToAnchor:ecoLife.leadingAnchor], [captureRow.trailingAnchor constraintEqualToAnchor:ecoLife.trailingAnchor], [captureRow.heightAnchor constraintEqualToConstant:70],
         [captureLogRow.topAnchor constraintEqualToAnchor:captureRow.bottomAnchor constant:12], [captureLogRow.leadingAnchor constraintEqualToAnchor:ecoLife.leadingAnchor], [captureLogRow.trailingAnchor constraintEqualToAnchor:ecoLife.trailingAnchor], [captureLogRow.heightAnchor constraintEqualToConstant:64],
@@ -2919,6 +2930,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [goldenBeanSwitch.trailingAnchor constraintEqualToAnchor:goldenBean.trailingAnchor constant:-18], [goldenBeanSwitch.centerYAnchor constraintEqualToAnchor:goldenBean.centerYAnchor],
         [manorTasksSwitch.trailingAnchor constraintEqualToAnchor:manorTasks.trailingAnchor constant:-18], [manorTasksSwitch.centerYAnchor constraintEqualToAnchor:manorTasks.centerYAnchor],
         [antVillageSwitch.trailingAnchor constraintEqualToAnchor:antVillage.trailingAnchor constant:-18], [antVillageSwitch.centerYAnchor constraintEqualToAnchor:antVillage.centerYAnchor],
+        [villageKickSwitch.trailingAnchor constraintEqualToAnchor:villageKick.trailingAnchor constant:-18], [villageKickSwitch.centerYAnchor constraintEqualToAnchor:villageKick.centerYAnchor],
         [patrolNewSwitch.trailingAnchor constraintEqualToAnchor:patrolNew.trailingAnchor constant:-18], [patrolNewSwitch.centerYAnchor constraintEqualToAnchor:patrolNew.centerYAnchor],
         [ecoLifeSwitch.trailingAnchor constraintEqualToAnchor:ecoLife.trailingAnchor constant:-18], [ecoLifeSwitch.centerYAnchor constraintEqualToAnchor:ecoLife.centerYAnchor],
     ]];
@@ -2959,6 +2971,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         }
     }
     [self updateLoveTreeButtonDetail];
+    [self updateVillageStallHoursDetail];
     [self updateRiskCooldownButtonAppearance];
     if (self.rainGrantButton) {
         UILabel *detailLabel = (UILabel *)[self.rainGrantButton viewWithTag:1002];
@@ -3146,6 +3159,44 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 - (void)toggleAutoAntVillage:(UISwitch *)sender { AntForestManager.sharedInstance.enableAutoAntVillage = sender.on; [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableAutoAntVillage"]; [AntForestManager.sharedInstance recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 功能已%@", sender.on ? @"开启" : @"关闭"]]; }
 - (void)toggleAutoPatrolNew:(UISwitch *)sender { AntForestManager.sharedInstance.enableAutoPatrolNew = sender.on; [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableAutoPatrolNew"]; [AntForestManager.sharedInstance recordStage:[NSString stringWithFormat:@"新版保护地（大富翁） · 功能已%@", sender.on ? @"开启" : @"关闭"]]; }
 - (void)toggleAutoEcoLife:(UISwitch *)sender { AntForestManager.sharedInstance.enableAutoEcoLife = sender.on; [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableAutoEcoLife"]; [AntForestManager.sharedInstance recordStage:[NSString stringWithFormat:@"光盘行动与绿色打卡 · 功能已%@", sender.on ? @"开启" : @"关闭"]]; }
+- (void)toggleAntVillageKickTimeout:(UISwitch *)sender {
+    AntForestManager.sharedInstance.enableAntVillageKickTimeout = sender.on;
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableAntVillageKickTimeout"];
+    [AntForestManager.sharedInstance recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 自动请走超时好友已%@", sender.on ? @"开启" : @"关闭"]];
+}
+- (void)updateVillageStallHoursDetail {
+    if (!self.villageStallHoursButton) return;
+    UILabel *detailLabel = (UILabel *)[self.villageStallHoursButton viewWithTag:1002];
+    if (!detailLabel) return;
+    NSInteger hours = AntForestManager.sharedInstance.antVillageStallHours;
+    if (hours < 2 || hours > 6) hours = 6;
+    detailLabel.text = [NSString stringWithFormat:@"当前摆满 %ld 小时自动收摊并回原好友家重摆（可选 2–6 小时）", (long)hours];
+}
+- (void)showVillageStallHoursPicker {
+    AntForestManager *manager = AntForestManager.sharedInstance;
+    NSInteger current = manager.antVillageStallHours;
+    if (current < 2 || current > 6) current = 6;
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"蚂蚁新村收摊重摆时长"
+                                                                   message:[NSString stringWithFormat:@"当前：摆满 %ld 小时自动收摊并回原好友家重摆。\n超过所选时长就自动收摊；6 小时为摊位停产上限。", (long)current]
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (NSInteger hours = 2; hours <= 6; hours++) {
+        NSString *title = (hours == 6) ? @"6 小时（停产上限）" : [NSString stringWithFormat:@"%ld 小时", (long)hours];
+        if (hours == current) title = [title stringByAppendingString:@"  ✓ 当前"];
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+            manager.antVillageStallHours = hours;
+            [NSUserDefaults.standardUserDefaults setInteger:hours forKey:@"antVillageStallHours"];
+            [manager recordStage:[NSString stringWithFormat:@"蚂蚁新村 · 收摊重摆时长已设置为摆满 %ld 小时", (long)hours]];
+            [weakSelf updateVillageStallHoursDetail];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    if (sheet.popoverPresentationController) {
+        sheet.popoverPresentationController.sourceView = self.villageStallHoursButton ?: self.view;
+        sheet.popoverPresentationController.sourceRect = self.villageStallHoursButton ? self.villageStallHoursButton.bounds : CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 0, 0);
+    }
+    [self presentViewController:sheet animated:YES completion:nil];
+}
 - (void)showChangelog {
     AntForestChangelogPanel *panel = [[AntForestChangelogPanel alloc] init];
     [self.navigationController pushViewController:panel animated:YES];
@@ -3941,15 +3992,11 @@ static void showLogPanel(UIButton *button) {
     if (!presenter) return;
     AntForestLogPanel *panel = [[AntForestLogPanel alloc] init];
     panel.modalPresentationStyle = UIModalPresentationPageSheet;
-    if (@available(iOS 16.0, *)) {
-        UISheetPresentationControllerDetent *logDetent = [UISheetPresentationControllerDetent customDetentWithIdentifier:@"log" resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
-            return MIN(context.maximumDetentValue * 0.88, 740);
-        }];
-        panel.sheetPresentationController.detents = @[logDetent, [UISheetPresentationControllerDetent largeDetent]];
-        panel.sheetPresentationController.selectedDetentIdentifier = @"log";
-    } else if (@available(iOS 15.0, *)) {
+    if (@available(iOS 15.0, *)) {
+        // 默认半屏打开，可上拉展开为全屏
         panel.sheetPresentationController.detents = @[[UISheetPresentationControllerDetent mediumDetent], [UISheetPresentationControllerDetent largeDetent]];
-        panel.sheetPresentationController.selectedDetentIdentifier = UISheetPresentationControllerDetentIdentifierLarge;
+        panel.sheetPresentationController.selectedDetentIdentifier = UISheetPresentationControllerDetentIdentifierMedium;
+        panel.sheetPresentationController.prefersGrabberVisible = YES;
     }
     [presenter presentViewController:panel animated:YES completion:nil];
 }
@@ -4461,6 +4508,10 @@ static void initializeManager(void) {
     manager.enableAutoManor = [defaults objectForKey:@"enableAutoManor"] ? [defaults boolForKey:@"enableAutoManor"] : YES;
     manager.enableManorHire = [defaults objectForKey:@"enableManorHire"] ? [defaults boolForKey:@"enableManorHire"] : YES; // 可在“蚂蚁庄园雇佣好友”页关闭，默认保持开启
     sRPCCaptureEnabled = [defaults boolForKey:kRPCCaptureDefaultsKey];    manager.enableAutoAntVillage = [defaults objectForKey:@"enableAutoAntVillage"] ? [defaults boolForKey:@"enableAutoAntVillage"] : YES;
+    NSInteger villageStallHours = [defaults integerForKey:@"antVillageStallHours"];
+    if (villageStallHours < 2 || villageStallHours > 6) villageStallHours = 6;
+    manager.antVillageStallHours = villageStallHours;
+    manager.enableAntVillageKickTimeout = [defaults objectForKey:@"enableAntVillageKickTimeout"] ? [defaults boolForKey:@"enableAntVillageKickTimeout"] : YES;
     manager.enableAutoPatrol = NO;
     manager.enableAutoPatrolNew = [defaults objectForKey:@"enableAutoPatrolNew"] ? [defaults boolForKey:@"enableAutoPatrolNew"] : YES;
     manager.enableAutoEcoLife = [defaults objectForKey:@"enableAutoEcoLife"] ? [defaults boolForKey:@"enableAutoEcoLife"] : YES;

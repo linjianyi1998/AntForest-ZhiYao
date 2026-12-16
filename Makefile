@@ -28,6 +28,7 @@ test:
 	sh tests/check_capture.sh
 	sh tests/check_changelog.sh
 	sh tests/check_settings_layout.sh
+	sh tests/check_village_stall_options.sh
 
 $(TARGET): $(SOURCES)
 	@mkdir -p build

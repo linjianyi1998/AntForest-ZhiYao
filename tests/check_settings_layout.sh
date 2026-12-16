@@ -26,6 +26,10 @@ pairs = [
     ("loveTree", "quietWindow"),
     ("schedule", "loveTree"),
     ("step", "schedule"),
+    ("antVillage", "manorHire"),
+    ("villageStallHours", "antVillage"),
+    ("villageKick", "villageStallHours"),
+    ("patrolNew", "villageKick"),
 ]
 for child, parent in pairs:
     if child == "quietTipCard":
