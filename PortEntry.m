@@ -11,6 +11,186 @@
 #import "antforest/DebugTool/UIView+Toast.h"
 #import <mach/mach.h>
 
+#pragma mark - 视觉主题：天空蓝渐变 + 毛玻璃卡片
+
+static UIColor *afThemeColor(uint32_t rgb, CGFloat alpha) {
+    return [UIColor colorWithRed:((rgb >> 16) & 0xFF) / 255.0
+                           green:((rgb >> 8) & 0xFF) / 255.0
+                            blue:(rgb & 0xFF) / 255.0
+                           alpha:alpha];
+}
+
+static UIColor *afInkColor(void) { return afThemeColor(0x19384D, 1.0); }
+static UIColor *afMutedColor(void) { return afThemeColor(0x5D7C8F, 1.0); }
+static UIColor *afDeepTeal(void) { return afThemeColor(0x147D69, 1.0); }
+static UIColor *afAccentGreen(void) { return afThemeColor(0x27BD8B, 1.0); }
+static UIColor *afAccentBlue(void) { return afThemeColor(0x2F9FE6, 1.0); }
+static UIColor *afAccentOrange(void) { return afThemeColor(0xFF8B54, 1.0); }
+static UIColor *afAccentPurple(void) { return afThemeColor(0x7D7BF0, 1.0); }
+
+static void afGlassCard(UIView *view, CGFloat radius) {
+    if (!view) return;
+    view.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.78];
+    view.layer.cornerRadius = radius;
+    view.layer.borderWidth = 1.0;
+    view.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.88].CGColor;
+    view.layer.shadowColor = afThemeColor(0x1E5670, 1.0).CGColor;
+    view.layer.shadowOpacity = 0.10;
+    view.layer.shadowRadius = 14.0;
+    view.layer.shadowOffset = CGSizeMake(0, 6);
+}
+
+static void afStyleSwitch(UISwitch *sw) {
+    if (![sw isKindOfClass:UISwitch.class]) return;
+    sw.onTintColor = afAccentGreen();
+}
+
+static void afTintSwitches(UIView *root) {
+    if (!root) return;
+    if ([root isKindOfClass:UISwitch.class]) afStyleSwitch((UISwitch *)root);
+    for (UIView *sub in root.subviews) afTintSwitches(sub);
+}
+
+static void afStyleSegmented(UISegmentedControl *seg) {
+    if (!seg) return;
+    if (@available(iOS 13.0, *)) {
+        seg.selectedSegmentTintColor = afAccentGreen();
+        seg.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.55];
+    }
+    [seg setTitleTextAttributes:@{NSForegroundColorAttributeName: afInkColor(), NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold]} forState:UIControlStateNormal];
+    [seg setTitleTextAttributes:@{NSForegroundColorAttributeName: UIColor.whiteColor, NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightBold]} forState:UIControlStateSelected];
+}
+
+@interface AFThemeBackgroundView : UIView {
+    CAGradientLayer *_baseGradient;
+    NSArray<CAGradientLayer *> *_glowLayers;
+    CAShapeLayer *_hillBack;
+    CAShapeLayer *_hillFront;
+}
+@end
+
+@implementation AFThemeBackgroundView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.userInteractionEnabled = NO;
+        self.clipsToBounds = YES;
+        self.backgroundColor = afThemeColor(0xE7F7FB, 1.0);
+
+        _baseGradient = [CAGradientLayer layer];
+        _baseGradient.colors = @[
+            (id)afThemeColor(0xB9E4FF, 1.0).CGColor,
+            (id)afThemeColor(0xDDF5F6, 1.0).CGColor,
+            (id)afThemeColor(0xF1FBF4, 1.0).CGColor,
+        ];
+        _baseGradient.locations = @[@0.0, @0.48, @1.0];
+        _baseGradient.startPoint = CGPointMake(0.12, 0.0);
+        _baseGradient.endPoint = CGPointMake(0.88, 1.0);
+        [self.layer addSublayer:_baseGradient];
+
+        NSArray<UIColor *> *glowColors = @[
+            [UIColor colorWithWhite:1.0 alpha:0.82],
+            [afAccentGreen() colorWithAlphaComponent:0.26],
+            [afAccentBlue() colorWithAlphaComponent:0.22],
+        ];
+        NSMutableArray<CAGradientLayer *> *glows = [NSMutableArray array];
+        for (UIColor *c in glowColors) {
+            CAGradientLayer *g = [CAGradientLayer layer];
+            g.type = kCAGradientLayerRadial;
+            g.colors = @[(id)c.CGColor, (id)[c colorWithAlphaComponent:0.0].CGColor];
+            g.locations = @[@0.0, @1.0];
+            g.startPoint = CGPointMake(0.5, 0.5);
+            g.endPoint = CGPointMake(1.0, 0.5);
+            [self.layer addSublayer:g];
+            [glows addObject:g];
+        }
+        _glowLayers = glows;
+
+        _hillBack = [CAShapeLayer layer];
+        _hillBack.fillColor = [afAccentGreen() colorWithAlphaComponent:0.16].CGColor;
+        [self.layer addSublayer:_hillBack];
+
+        _hillFront = [CAShapeLayer layer];
+        _hillFront.fillColor = [afThemeColor(0x8DDDC4, 1.0) colorWithAlphaComponent:0.24].CGColor;
+        [self.layer addSublayer:_hillFront];
+    }
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat w = self.bounds.size.width;
+    CGFloat h = self.bounds.size.height;
+    if (w <= 0 || h <= 0) return;
+    _baseGradient.frame = self.bounds;
+    if (_glowLayers.count >= 3) {
+        _glowLayers[0].frame = CGRectMake(w * 0.40, -h * 0.18, w * 0.9, w * 0.9);
+        _glowLayers[1].frame = CGRectMake(-w * 0.3, h * 0.42, w * 0.95, w * 0.95);
+        _glowLayers[2].frame = CGRectMake(w * 0.35, h * 0.58, w * 0.85, w * 0.85);
+    }
+    UIBezierPath *p1 = [UIBezierPath bezierPath];
+    [p1 moveToPoint:CGPointMake(0, h)];
+    [p1 addLineToPoint:CGPointMake(0, h * 0.86)];
+    [p1 addCurveToPoint:CGPointMake(w, h * 0.80) controlPoint1:CGPointMake(w * 0.30, h * 0.75) controlPoint2:CGPointMake(w * 0.68, h * 0.93)];
+    [p1 addLineToPoint:CGPointMake(w, h)];
+    [p1 closePath];
+    _hillBack.frame = self.bounds;
+    _hillBack.path = p1.CGPath;
+
+    UIBezierPath *p2 = [UIBezierPath bezierPath];
+    [p2 moveToPoint:CGPointMake(0, h)];
+    [p2 addLineToPoint:CGPointMake(0, h * 0.93)];
+    [p2 addCurveToPoint:CGPointMake(w, h * 0.90) controlPoint1:CGPointMake(w * 0.35, h * 0.86) controlPoint2:CGPointMake(w * 0.70, h * 0.99)];
+    [p2 addLineToPoint:CGPointMake(w, h)];
+    [p2 closePath];
+    _hillFront.frame = self.bounds;
+    _hillFront.path = p2.CGPath;
+}
+
+@end
+
+static void afThemeApply(UIViewController *vc) {
+    if (!vc) return;
+    UIView *root = vc.view;
+    root.backgroundColor = [UIColor clearColor];
+    if ([root isKindOfClass:[UITableView class]]) {
+        UITableView *tv = (UITableView *)root;
+        tv.backgroundColor = [UIColor clearColor];
+        if (![tv.backgroundView isKindOfClass:[AFThemeBackgroundView class]]) {
+            AFThemeBackgroundView *bg = [[AFThemeBackgroundView alloc] initWithFrame:root.bounds];
+            bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            tv.backgroundView = bg;
+        }
+    } else {
+        AFThemeBackgroundView *bg = (AFThemeBackgroundView *)[root viewWithTag:0xAF7E01];
+        if (![bg isKindOfClass:[AFThemeBackgroundView class]]) {
+            bg = [[AFThemeBackgroundView alloc] initWithFrame:root.bounds];
+            bg.tag = 0xAF7E01;
+            bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            [root insertSubview:bg atIndex:0];
+        }
+        bg.frame = root.bounds;
+    }
+    if (@available(iOS 13.0, *)) {
+        UINavigationController *nav = vc.navigationController;
+        if (nav) {
+            UINavigationBarAppearance *app = [[UINavigationBarAppearance alloc] init];
+            [app configureWithTransparentBackground];
+            app.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.35];
+            app.shadowColor = [UIColor colorWithWhite:1.0 alpha:0.25];
+            app.titleTextAttributes = @{
+                NSForegroundColorAttributeName: afInkColor(),
+                NSFontAttributeName: [UIFont systemFontOfSize:17 weight:UIFontWeightBold],
+            };
+            nav.navigationBar.standardAppearance = app;
+            nav.navigationBar.scrollEdgeAppearance = app;
+            nav.navigationBar.compactAppearance = app;
+            nav.navigationBar.tintColor = afDeepTeal();
+        }
+    }
+}
+
 // ---- 抓包开关：把经过 H5 桥接的每条请求与回包记下来（最多 600 条），用于支付宝改接口时补参数 ----
 static NSString * const kRPCCaptureDefaultsKey = @"enableRPCCapture";
 static BOOL sRPCCaptureEnabled = NO;
@@ -1254,20 +1434,20 @@ static void installEarnEnergyCollector(id controller) {
 @implementation AntForestIntervalPanel
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    afThemeApply(self);
     UIButton *backButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [backButton setTitle:@"返回" forState:UIControlStateNormal];
     backButton.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightRegular];
     backButton.translatesAutoresizingMaskIntoConstraints = NO;
     [backButton addAction:[UIAction actionWithHandler:^(__unused UIAction *action) { [self dismissViewControllerAnimated:YES completion:nil]; }] forControlEvents:UIControlEventTouchUpInside];
     UILabel *title = [[UILabel alloc] init]; title.text = @"后台循环间隔"; title.font = [UIFont boldSystemFontOfSize:20]; title.translatesAutoresizingMaskIntoConstraints = NO;
-    UILabel *hint = [[UILabel alloc] init]; hint.text = @"每隔设定时长自动巡检收能量、照看蚂蚁庄园并执行日常任务（需保持在森林页或配合真后台保活）"; hint.font = [UIFont systemFontOfSize:13]; hint.textColor = UIColor.secondaryLabelColor; hint.numberOfLines = 0; hint.textAlignment = NSTextAlignmentCenter; hint.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *hint = [[UILabel alloc] init]; hint.text = @"每隔设定时长自动巡检收能量、照看蚂蚁庄园并执行日常任务（需保持在森林页或配合真后台保活）"; hint.font = [UIFont systemFontOfSize:13]; hint.textColor = afMutedColor(); hint.numberOfLines = 0; hint.textAlignment = NSTextAlignmentCenter; hint.translatesAutoresizingMaskIntoConstraints = NO;
     UISlider *slider = [[UISlider alloc] init]; slider.minimumValue = 1; slider.maximumValue = 60; slider.value = [NSUserDefaults.standardUserDefaults integerForKey:@"backgroundIntervalMinutes"] ?: 5; slider.translatesAutoresizingMaskIntoConstraints = NO;
-    UILabel *value = [[UILabel alloc] init]; value.font = [UIFont systemFontOfSize:18 weight:UIFontWeightSemibold]; value.textColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0]; value.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *value = [[UILabel alloc] init]; value.font = [UIFont systemFontOfSize:18 weight:UIFontWeightSemibold]; value.textColor = afDeepTeal(); value.translatesAutoresizingMaskIntoConstraints = NO;
     void (^update)(void) = ^{ value.text = [NSString stringWithFormat:@"%d 分钟", (int)lroundf(slider.value)]; };
     update();
     [slider addAction:[UIAction actionWithHandler:^(__unused UIAction *action) { slider.value = roundf(slider.value); update(); }] forControlEvents:UIControlEventValueChanged];
-    UIButton *save = [UIButton buttonWithType:UIButtonTypeSystem]; [save setTitle:@"保存" forState:UIControlStateNormal]; save.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold]; save.translatesAutoresizingMaskIntoConstraints = NO;
+    UIButton *save = [UIButton buttonWithType:UIButtonTypeSystem]; [save setTitle:@"保存" forState:UIControlStateNormal]; save.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold]; save.backgroundColor = afAccentGreen(); [save setTitleColor:UIColor.whiteColor forState:UIControlStateNormal]; save.layer.cornerRadius = 18; save.contentEdgeInsets = UIEdgeInsetsMake(10, 30, 10, 30); save.translatesAutoresizingMaskIntoConstraints = NO;
     [save addAction:[UIAction actionWithHandler:^(__unused UIAction *action) { NSInteger minutes = lroundf(slider.value); AntForestManager *manager = AntForestManager.sharedInstance; manager.collectInterval = minutes * 60; [NSUserDefaults.standardUserDefaults setInteger:minutes forKey:@"backgroundIntervalMinutes"]; if (manager.enableAutoCollect && manager.enableBackgroundLoop) [manager startAutoCollectTimerWithInterval:manager.collectInterval]; [self dismissViewControllerAnimated:YES completion:nil]; }] forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:backButton]; [self.view addSubview:title]; [self.view addSubview:hint]; [self.view addSubview:slider]; [self.view addSubview:value]; [self.view addSubview:save];
     [NSLayoutConstraint activateConstraints:@[
@@ -1287,11 +1467,11 @@ static void installEarnEnergyCollector(id controller) {
     [super viewDidLoad];
     self.title = @"定时收取设置";
     self.editingIndex = NSNotFound;
-    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    afThemeApply(self);
 
-    UIView *enabledCard = [[UIView alloc] init]; enabledCard.backgroundColor = UIColor.systemBackgroundColor; enabledCard.layer.cornerRadius = 16; enabledCard.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *enabledCard = [[UIView alloc] init]; afGlassCard(enabledCard, 20); enabledCard.translatesAutoresizingMaskIntoConstraints = NO;
     UILabel *enabledTitle = [[UILabel alloc] init]; enabledTitle.text = @"启用每日定时收取"; enabledTitle.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold]; enabledTitle.translatesAutoresizingMaskIntoConstraints = NO;
-    UILabel *enabledDetail = [[UILabel alloc] init]; enabledDetail.text = @"仅收取好友与自己的成熟能量"; enabledDetail.font = [UIFont systemFontOfSize:12]; enabledDetail.textColor = UIColor.secondaryLabelColor; enabledDetail.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *enabledDetail = [[UILabel alloc] init]; enabledDetail.text = @"仅收取好友与自己的成熟能量"; enabledDetail.font = [UIFont systemFontOfSize:12]; enabledDetail.textColor = afMutedColor(); enabledDetail.translatesAutoresizingMaskIntoConstraints = NO;
     UISwitch *enabled = [[UISwitch alloc] init]; enabled.on = [AntForestManager sharedInstance].enableScheduledCollect; [enabled addTarget:self action:@selector(toggle:) forControlEvents:UIControlEventValueChanged]; enabled.translatesAutoresizingMaskIntoConstraints = NO;
     [enabledCard addSubview:enabledTitle]; [enabledCard addSubview:enabledDetail]; [enabledCard addSubview:enabled];
 
@@ -1303,22 +1483,22 @@ static void installEarnEnergyCollector(id controller) {
     self.saveButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [self.saveButton setTitle:@"添加时间" forState:UIControlStateNormal];
     self.saveButton.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
-    self.saveButton.backgroundColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+    self.saveButton.backgroundColor = afAccentGreen();
     [self.saveButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    self.saveButton.layer.cornerRadius = 8;
+    self.saveButton.layer.cornerRadius = 10;
     self.saveButton.contentEdgeInsets = UIEdgeInsetsMake(6, 14, 6, 14);
     [self.saveButton addTarget:self action:@selector(addTime) forControlEvents:UIControlEventTouchUpInside];
 
-    UIView *addCard = [[UIView alloc] init]; addCard.backgroundColor = UIColor.systemBackgroundColor; addCard.layer.cornerRadius = 16; addCard.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *addCard = [[UIView alloc] init]; afGlassCard(addCard, 20); addCard.translatesAutoresizingMaskIntoConstraints = NO;
     UILabel *addTitle = [[UILabel alloc] init]; addTitle.text = @"添加定时收取时间"; addTitle.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold]; addTitle.translatesAutoresizingMaskIntoConstraints = NO;
     UIStackView *bar = [[UIStackView alloc] initWithArrangedSubviews:@[self.picker, self.saveButton]];
     bar.spacing = 16; bar.alignment = UIStackViewAlignmentCenter; bar.translatesAutoresizingMaskIntoConstraints = NO;
     [addCard addSubview:addTitle]; [addCard addSubview:bar];
 
-    UILabel *sectionTitle = [[UILabel alloc] init]; sectionTitle.text = @"已添加的定时时间"; sectionTitle.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold]; sectionTitle.textColor = UIColor.secondaryLabelColor; sectionTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *sectionTitle = [[UILabel alloc] init]; sectionTitle.text = @"已添加的定时时间"; sectionTitle.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold]; sectionTitle.textColor = afMutedColor(); sectionTitle.translatesAutoresizingMaskIntoConstraints = NO;
     self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
-    self.tableView.dataSource = self; self.tableView.delegate = self; self.tableView.backgroundColor = UIColor.clearColor; self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.emptyLabel = [[UILabel alloc] init]; self.emptyLabel.text = @"尚未添加定时任务"; self.emptyLabel.font = [UIFont systemFontOfSize:14]; self.emptyLabel.textColor = UIColor.secondaryLabelColor; self.emptyLabel.textAlignment = NSTextAlignmentCenter; self.emptyLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.tableView.dataSource = self; self.tableView.delegate = self; self.tableView.backgroundColor = [UIColor clearColor]; self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.emptyLabel = [[UILabel alloc] init]; self.emptyLabel.text = @"尚未添加定时任务"; self.emptyLabel.font = [UIFont systemFontOfSize:14]; self.emptyLabel.textColor = afMutedColor(); self.emptyLabel.textAlignment = NSTextAlignmentCenter; self.emptyLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:enabledCard]; [self.view addSubview:addCard]; [self.view addSubview:sectionTitle]; [self.view addSubview:self.tableView]; [self.view addSubview:self.emptyLabel];
     [NSLayoutConstraint activateConstraints:@[
         [enabledCard.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:16], [enabledCard.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16], [enabledCard.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16], [enabledCard.heightAnchor constraintEqualToConstant:70],
@@ -1369,16 +1549,16 @@ static void installEarnEnergyCollector(id controller) {
     NSString *timeStr = [AntForestManager sharedInstance].scheduledTimes[indexPath.row];
     NSMutableAttributedString *attr = [[NSMutableAttributedString alloc] initWithString:timeStr attributes:@{
         NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:18 weight:UIFontWeightSemibold],
-        NSForegroundColorAttributeName: UIColor.labelColor
+        NSForegroundColorAttributeName: afInkColor()
     }];
     NSAttributedString *hint = [[NSAttributedString alloc] initWithString:@"   点击修改" attributes:@{
         NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightRegular],
-        NSForegroundColorAttributeName: UIColor.secondaryLabelColor
+        NSForegroundColorAttributeName: afMutedColor()
     }];
     [attr appendAttributedString:hint];
     cell.textLabel.attributedText = attr;
     cell.imageView.image = [UIImage systemImageNamed:@"clock.fill"];
-    cell.imageView.tintColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+    cell.imageView.tintColor = afDeepTeal();
     
     UIButton *trashBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     trashBtn.frame = CGRectMake(0, 0, 36, 36);
@@ -1454,9 +1634,9 @@ static void installEarnEnergyCollector(id controller) {
     [super viewDidLoad];
     self.title = @"定时浇水设置";
     self.editingIndex = NSNotFound;
-    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    afThemeApply(self);
     
-    UIView *addCard = [[UIView alloc] init]; addCard.backgroundColor = UIColor.systemBackgroundColor; addCard.layer.cornerRadius = 16; addCard.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *addCard = [[UIView alloc] init]; afGlassCard(addCard, 20); addCard.translatesAutoresizingMaskIntoConstraints = NO;
     UILabel *addTitle = [[UILabel alloc] init]; addTitle.text = @"添加定时浇水时间"; addTitle.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold]; addTitle.translatesAutoresizingMaskIntoConstraints = NO;
     
     self.picker = [[UIDatePicker alloc] init]; self.picker.datePickerMode = UIDatePickerModeTime;
@@ -1466,9 +1646,9 @@ static void installEarnEnergyCollector(id controller) {
     self.saveButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [self.saveButton setTitle:@"添加时间" forState:UIControlStateNormal];
     self.saveButton.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
-    self.saveButton.backgroundColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+    self.saveButton.backgroundColor = afAccentGreen();
     [self.saveButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    self.saveButton.layer.cornerRadius = 8;
+    self.saveButton.layer.cornerRadius = 10;
     self.saveButton.contentEdgeInsets = UIEdgeInsetsMake(6, 14, 6, 14);
     [self.saveButton addTarget:self action:@selector(addTime) forControlEvents:UIControlEventTouchUpInside];
     
@@ -1476,10 +1656,10 @@ static void installEarnEnergyCollector(id controller) {
     bar.spacing = 16; bar.alignment = UIStackViewAlignmentCenter; bar.translatesAutoresizingMaskIntoConstraints = NO;
     [addCard addSubview:addTitle]; [addCard addSubview:bar];
     
-    UILabel *sectionTitle = [[UILabel alloc] init]; sectionTitle.text = @"已添加的定时时间"; sectionTitle.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold]; sectionTitle.textColor = UIColor.secondaryLabelColor; sectionTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *sectionTitle = [[UILabel alloc] init]; sectionTitle.text = @"已添加的定时时间"; sectionTitle.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold]; sectionTitle.textColor = afMutedColor(); sectionTitle.translatesAutoresizingMaskIntoConstraints = NO;
     
     self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
-    self.tableView.dataSource = self; self.tableView.delegate = self; self.tableView.backgroundColor = UIColor.clearColor; self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.tableView.dataSource = self; self.tableView.delegate = self; self.tableView.backgroundColor = [UIColor clearColor]; self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
     
     [self.view addSubview:addCard]; [self.view addSubview:sectionTitle]; [self.view addSubview:self.tableView];
     [NSLayoutConstraint activateConstraints:@[
@@ -1520,16 +1700,16 @@ static void installEarnEnergyCollector(id controller) {
     NSString *timeStr = AntForestManager.sharedInstance.waterScheduledTimes[indexPath.row];
     NSMutableAttributedString *attr = [[NSMutableAttributedString alloc] initWithString:timeStr attributes:@{
         NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:18 weight:UIFontWeightSemibold],
-        NSForegroundColorAttributeName: UIColor.labelColor
+        NSForegroundColorAttributeName: afInkColor()
     }];
     NSAttributedString *hint = [[NSAttributedString alloc] initWithString:@"   点击修改" attributes:@{
         NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightRegular],
-        NSForegroundColorAttributeName: UIColor.secondaryLabelColor
+        NSForegroundColorAttributeName: afMutedColor()
     }];
     [attr appendAttributedString:hint];
     cell.textLabel.attributedText = attr;
     cell.imageView.image = [UIImage systemImageNamed:@"clock.fill"];
-    cell.imageView.tintColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+    cell.imageView.tintColor = afDeepTeal();
     
     UIButton *trashBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     trashBtn.frame = CGRectMake(0, 0, 36, 36);
@@ -1601,31 +1781,30 @@ static void installEarnEnergyCollector(id controller) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"好友浇水设置";
-    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    afThemeApply(self);
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"开始浇水" style:UIBarButtonItemStyleDone target:self action:@selector(confirmStart)];
     self.searchController = [[UISearchController alloc] initWithSearchResultsController:nil]; self.searchController.searchResultsUpdater = self; self.searchController.obscuresBackgroundDuringPresentation = NO; self.searchController.searchBar.placeholder = @"搜索好友"; self.navigationItem.searchController = self.searchController;
     
     UIView *options = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 300)];
     
     UIView *card1 = [[UIView alloc] init];
-    card1.backgroundColor = UIColor.systemBackgroundColor;
-    card1.layer.cornerRadius = 16;
+    afGlassCard(card1, 20);
     card1.translatesAutoresizingMaskIntoConstraints = NO;
     
     UILabel *launchLabel = [[UILabel alloc] init]; launchLabel.text = @"打开蚂蚁森林自动浇水"; launchLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]; launchLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    UILabel *launchDetail = [[UILabel alloc] init]; launchDetail.text = @"进入森林首页时触发一次"; launchDetail.font = [UIFont systemFontOfSize:12]; launchDetail.textColor = UIColor.secondaryLabelColor; launchDetail.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *launchDetail = [[UILabel alloc] init]; launchDetail.text = @"进入森林首页时触发一次"; launchDetail.font = [UIFont systemFontOfSize:12]; launchDetail.textColor = afMutedColor(); launchDetail.translatesAutoresizingMaskIntoConstraints = NO;
     UISwitch *launchSwitch = [[UISwitch alloc] init]; launchSwitch.on = AntForestManager.sharedInstance.enableWaterOnLaunch; [launchSwitch addTarget:self action:@selector(toggleWaterOnLaunch:) forControlEvents:UIControlEventValueChanged]; launchSwitch.translatesAutoresizingMaskIntoConstraints = NO;
     
     UIView *div1 = [[UIView alloc] init]; div1.backgroundColor = UIColor.systemGray5Color; div1.translatesAutoresizingMaskIntoConstraints = NO;
     
     UILabel *autoLabel = [[UILabel alloc] init]; autoLabel.text = @"启用定时自动浇水"; autoLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]; autoLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    UILabel *autoDetail = [[UILabel alloc] init]; autoDetail.text = @"按设定时刻在后台定时浇水"; autoDetail.font = [UIFont systemFontOfSize:12]; autoDetail.textColor = UIColor.secondaryLabelColor; autoDetail.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *autoDetail = [[UILabel alloc] init]; autoDetail.text = @"按设定时刻在后台定时浇水"; autoDetail.font = [UIFont systemFontOfSize:12]; autoDetail.textColor = afMutedColor(); autoDetail.translatesAutoresizingMaskIntoConstraints = NO;
     UISwitch *autoSwitch = [[UISwitch alloc] init]; autoSwitch.on = AntForestManager.sharedInstance.enableAutoWater; [autoSwitch addTarget:self action:@selector(toggleAutoWater:) forControlEvents:UIControlEventValueChanged]; autoSwitch.translatesAutoresizingMaskIntoConstraints = NO;
     
     UIView *div1b = [[UIView alloc] init]; div1b.backgroundColor = UIColor.systemGray5Color; div1b.translatesAutoresizingMaskIntoConstraints = NO;
     
     UILabel *remindLabel = [[UILabel alloc] init]; remindLabel.text = @"提醒对方来收"; remindLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]; remindLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    UILabel *remindDetail = [[UILabel alloc] init]; remindDetail.text = @"浇水后发送支付宝聊天提醒消息（sendChat=Y）"; remindDetail.font = [UIFont systemFontOfSize:12]; remindDetail.textColor = UIColor.secondaryLabelColor; remindDetail.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *remindDetail = [[UILabel alloc] init]; remindDetail.text = @"浇水后发送支付宝聊天提醒消息（sendChat=Y）"; remindDetail.font = [UIFont systemFontOfSize:12]; remindDetail.textColor = afMutedColor(); remindDetail.translatesAutoresizingMaskIntoConstraints = NO;
     UISwitch *remindSwitch = [[UISwitch alloc] init]; remindSwitch.on = AntForestManager.sharedInstance.waterReminderEnabled; [remindSwitch addTarget:self action:@selector(toggleReminder:) forControlEvents:UIControlEventValueChanged]; remindSwitch.translatesAutoresizingMaskIntoConstraints = NO;
     
     [card1 addSubview:launchLabel]; [card1 addSubview:launchDetail]; [card1 addSubview:launchSwitch];
@@ -1635,8 +1814,7 @@ static void installEarnEnergyCollector(id controller) {
     [card1 addSubview:remindLabel]; [card1 addSubview:remindDetail]; [card1 addSubview:remindSwitch];
     
     UIView *card2 = [[UIView alloc] init];
-    card2.backgroundColor = UIColor.systemBackgroundColor;
-    card2.layer.cornerRadius = 16;
+    afGlassCard(card2, 20);
     card2.translatesAutoresizingMaskIntoConstraints = NO;
     
     UILabel *amountTitle = [[UILabel alloc] init]; amountTitle.text = @"每次浇水量"; amountTitle.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]; amountTitle.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1644,6 +1822,7 @@ static void installEarnEnergyCollector(id controller) {
     NSInteger index = MAX(0, MIN(3, AntForestManager.sharedInstance.waterEnergyId - 39));
     amount.selectedSegmentIndex = index;
     [amount addTarget:self action:@selector(changeAmount:) forControlEvents:UIControlEventValueChanged];
+    afStyleSegmented(amount);
     amount.translatesAutoresizingMaskIntoConstraints = NO;
     
     UIView *div2 = [[UIView alloc] init]; div2.backgroundColor = UIColor.systemGray5Color; div2.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1893,7 +2072,7 @@ static NSArray<NSString *> *portSortedFriendIdsForSelection(NSArray<NSString *> 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section { return 46; }
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, tableView.bounds.size.width, 46)];
-    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(20, 7, header.bounds.size.width - 110, 32)]; title.autoresizingMask = UIViewAutoresizingFlexibleWidth; title.text = [NSString stringWithFormat:@"好友列表（已选 %lu 位）", (unsigned long)AntForestManager.sharedInstance.waterFriendIds.count]; title.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]; title.textColor = UIColor.secondaryLabelColor;
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(20, 7, header.bounds.size.width - 110, 32)]; title.autoresizingMask = UIViewAutoresizingFlexibleWidth; title.text = [NSString stringWithFormat:@"好友列表（已选 %lu 位）", (unsigned long)AntForestManager.sharedInstance.waterFriendIds.count]; title.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]; title.textColor = afMutedColor();
     UIButton *refresh = [UIButton buttonWithType:UIButtonTypeSystem]; refresh.frame = CGRectMake(header.bounds.size.width - 84, 4, 68, 36); refresh.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin; [refresh setTitle:@"刷新" forState:UIControlStateNormal]; refresh.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold]; [refresh addTarget:self action:@selector(refreshFriends) forControlEvents:UIControlEventTouchUpInside];
     [header addSubview:title]; [header addSubview:refresh]; return header;
 }
@@ -1918,7 +2097,7 @@ static void portInstallTableHeaderTip(UITableView *tableView, NSString *text) {
     tip.numberOfLines = 0;
     tip.lineBreakMode = NSLineBreakByWordWrapping;
     tip.font = [UIFont systemFontOfSize:12];
-    tip.textColor = UIColor.secondaryLabelColor;
+    tip.textColor = afMutedColor();
     tip.text = text;
     [tipWrap addSubview:tip];
     [NSLayoutConstraint activateConstraints:@[
@@ -1953,7 +2132,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"能量雨赠送好友";
-    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    afThemeApply(self);
     self.searchController = [[UISearchController alloc] initWithSearchResultsController:nil];
     self.searchController.obscuresBackgroundDuringPresentation = NO;
     self.searchController.searchResultsUpdater = self;
@@ -1965,6 +2144,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
+    self.tableView.backgroundColor = [UIColor clearColor];
     self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.tableView];
     [NSLayoutConstraint activateConstraints:@[
@@ -2013,7 +2193,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     title.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     title.text = [NSString stringWithFormat:@"可赠送好友（已选 %lu 位）", (unsigned long)AntForestManager.sharedInstance.energyRainGrantFriends.count];
     title.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    title.textColor = UIColor.secondaryLabelColor;
+    title.textColor = afMutedColor();
     UIButton *refresh = [UIButton buttonWithType:UIButtonTypeSystem];
     refresh.frame = CGRectMake(header.bounds.size.width - 84, 4, 68, 36);
     refresh.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
@@ -2045,7 +2225,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"蚂蚁庄园雇佣好友";
-    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    afThemeApply(self);
     self.searchController = [[UISearchController alloc] initWithSearchResultsController:nil];
     self.searchController.obscuresBackgroundDuringPresentation = NO;
     self.searchController.searchResultsUpdater = self;
@@ -2057,6 +2237,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
+    self.tableView.backgroundColor = [UIColor clearColor];
     self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.tableView];
     [NSLayoutConstraint activateConstraints:@[
@@ -2132,7 +2313,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     title.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     title.text = [NSString stringWithFormat:@"可雇佣好友（已选 %lu 位）", (unsigned long)AntForestManager.sharedInstance.manorHireFriendIds.count];
     title.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    title.textColor = UIColor.secondaryLabelColor;
+    title.textColor = afMutedColor();
     UIButton *refresh = [UIButton buttonWithType:UIButtonTypeSystem];
     refresh.frame = CGRectMake(header.bounds.size.width - 84, 4, 68, 36);
     refresh.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
@@ -2145,13 +2326,13 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == 0) {
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"manorHireSwitch"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"manorHireSwitch"];
-        cell.backgroundColor = UIColor.systemBackgroundColor;
+        cell.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.82];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         cell.textLabel.text = @"自动雇佣好友小鸡";
         cell.textLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
         cell.detailTextLabel.text = @"关闭后仅自动喂食、召回与驱赶小鸡，不再雇佣好友小鸡";
         cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
-        cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+        cell.detailTextLabel.textColor = afMutedColor();
         cell.detailTextLabel.numberOfLines = 0;
         if (!self.hireSwitch) {
             self.hireSwitch = [[UISwitch alloc] init];
@@ -2184,39 +2365,44 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"步数模拟设置";
-    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    afThemeApply(self);
     AFStepSimulator *simulator = AFStepSimulator.shared;
     [simulator installAvailableHooks];
     
-    UIView *card = [[UIView alloc] init]; card.backgroundColor = UIColor.systemBackgroundColor; card.layer.cornerRadius = 16; card.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *card = [[UIView alloc] init]; afGlassCard(card, 20); card.translatesAutoresizingMaskIntoConstraints = NO;
     UILabel *enabledTitle = [[UILabel alloc] init]; enabledTitle.text = @"启用步数模拟"; enabledTitle.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold]; enabledTitle.translatesAutoresizingMaskIntoConstraints = NO;
-    UILabel *enabledDetail = [[UILabel alloc] init]; enabledDetail.text = @"关闭后立即恢复支付宝读取到的真实步数"; enabledDetail.font = [UIFont systemFontOfSize:12]; enabledDetail.textColor = UIColor.secondaryLabelColor; enabledDetail.translatesAutoresizingMaskIntoConstraints = NO;
-    self.enabledSwitch = [[UISwitch alloc] init]; self.enabledSwitch.on = simulator.enabled; self.enabledSwitch.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *enabledDetail = [[UILabel alloc] init]; enabledDetail.text = @"关闭后立即恢复支付宝读取到的真实步数"; enabledDetail.font = [UIFont systemFontOfSize:12]; enabledDetail.textColor = afMutedColor(); enabledDetail.translatesAutoresizingMaskIntoConstraints = NO;
+    self.enabledSwitch = [[UISwitch alloc] init]; self.enabledSwitch.on = simulator.enabled; self.enabledSwitch.onTintColor = afAccentGreen(); self.enabledSwitch.translatesAutoresizingMaskIntoConstraints = NO;
     [self.enabledSwitch addTarget:self action:@selector(toggleEnabled:) forControlEvents:UIControlEventValueChanged];
     
-    UIView *rangeCard = [[UIView alloc] init]; rangeCard.backgroundColor = UIColor.systemBackgroundColor; rangeCard.layer.cornerRadius = 16; rangeCard.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *rangeCard = [[UIView alloc] init]; afGlassCard(rangeCard, 20); rangeCard.translatesAutoresizingMaskIntoConstraints = NO;
     UILabel *rangeTitle = [[UILabel alloc] init]; rangeTitle.text = @"步数范围"; rangeTitle.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold]; rangeTitle.translatesAutoresizingMaskIntoConstraints = NO;
     self.minField = [self numberFieldWithText:[NSString stringWithFormat:@"%ld", (long)simulator.minStep] placeholder:@"最小值"];
     self.maxField = [self numberFieldWithText:[NSString stringWithFormat:@"%ld", (long)simulator.maxStep] placeholder:@"最大值"];
-    UILabel *separator = [[UILabel alloc] init]; separator.text = @"至"; separator.textColor = UIColor.secondaryLabelColor; separator.font = [UIFont systemFontOfSize:14]; separator.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *separator = [[UILabel alloc] init]; separator.text = @"至"; separator.textColor = afMutedColor(); separator.font = [UIFont systemFontOfSize:14]; separator.translatesAutoresizingMaskIntoConstraints = NO;
     UIStackView *range = [[UIStackView alloc] initWithArrangedSubviews:@[self.minField, separator, self.maxField]]; range.axis = UILayoutConstraintAxisHorizontal; range.spacing = 10; range.alignment = UIStackViewAlignmentCenter; range.translatesAutoresizingMaskIntoConstraints = NO;
     [self.minField.widthAnchor constraintEqualToConstant:112].active = YES; [self.maxField.widthAnchor constraintEqualToConstant:112].active = YES;
     
     UIView *rangeDiv = [[UIView alloc] init]; rangeDiv.backgroundColor = UIColor.systemGray5Color; rangeDiv.translatesAutoresizingMaskIntoConstraints = NO;
     
     UILabel *modeTitle = [[UILabel alloc] init]; modeTitle.text = @"生成方式"; modeTitle.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold]; modeTitle.translatesAutoresizingMaskIntoConstraints = NO;
-    self.modeControl = [[UISegmentedControl alloc] initWithItems:@[@"日稳定", @"每次随机"]]; self.modeControl.selectedSegmentIndex = simulator.mode; self.modeControl.translatesAutoresizingMaskIntoConstraints = NO;
-    UILabel *hint = [[UILabel alloc] init]; hint.text = @"日稳定：同一天读数一致；每次随机：每次读取实时变动。"; hint.font = [UIFont systemFontOfSize:12]; hint.textColor = UIColor.secondaryLabelColor; hint.numberOfLines = 0; hint.translatesAutoresizingMaskIntoConstraints = NO;
+    self.modeControl = [[UISegmentedControl alloc] initWithItems:@[@"日稳定", @"每次随机"]]; self.modeControl.selectedSegmentIndex = simulator.mode; afStyleSegmented(self.modeControl); self.modeControl.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *hint = [[UILabel alloc] init]; hint.text = @"日稳定：同一天读数一致；每次随机：每次读取实时变动。"; hint.font = [UIFont systemFontOfSize:12]; hint.textColor = afMutedColor(); hint.numberOfLines = 0; hint.translatesAutoresizingMaskIntoConstraints = NO;
     
     UIView *modeDiv = [[UIView alloc] init]; modeDiv.backgroundColor = UIColor.systemGray5Color; modeDiv.translatesAutoresizingMaskIntoConstraints = NO;
     
-    self.statusLabel = [[UILabel alloc] init]; self.statusLabel.font = [UIFont systemFontOfSize:12]; self.statusLabel.textColor = UIColor.secondaryLabelColor; self.statusLabel.numberOfLines = 0; self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.statusLabel = [[UILabel alloc] init]; self.statusLabel.font = [UIFont systemFontOfSize:12]; self.statusLabel.textColor = afMutedColor(); self.statusLabel.numberOfLines = 0; self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [self refreshStatus];
     
     UIButton *save = [UIButton buttonWithType:UIButtonTypeSystem];
     [save setTitle:@"保存设置" forState:UIControlStateNormal];
     save.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
-    save.backgroundColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+    UIColor *saveAccent = afAccentGreen();
+    save.backgroundColor = saveAccent;
+    save.layer.shadowColor = saveAccent.CGColor;
+    save.layer.shadowOpacity = 0.28;
+    save.layer.shadowRadius = 12;
+    save.layer.shadowOffset = CGSizeMake(0, 6);
     [save setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     save.layer.cornerRadius = 14;
     save.layer.masksToBounds = YES;
@@ -2286,12 +2472,13 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"能量优先静默期";
-    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    afThemeApply(self);
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"恢复默认" style:UIBarButtonItemStylePlain target:self action:@selector(resetToDefault)];
 
     self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
+    self.tableView.backgroundColor = [UIColor clearColor];
     self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.tableView];
     [NSLayoutConstraint activateConstraints:@[
@@ -2304,7 +2491,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UILabel *header = [[UILabel alloc] init];
     header.numberOfLines = 0;
     header.font = [UIFont systemFontOfSize:13];
-    header.textColor = UIColor.secondaryLabelColor;
+    header.textColor = afMutedColor();
     header.text = @"静默期内暂停所有日常任务，全力优先收取能量。两段时刻均可自定义，格式 HH:mm（如 07:00）；留空即停用该段，支持跨午夜（如 23:30~00:30）。";
     UIView *headerWrap = [[UIView alloc] initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, 84)];
     header.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2412,7 +2599,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     NSString *val = [self valueForKeyName:key];
     cell.textLabel.text = (indexPath.row == 0) ? @"开始时刻" : @"结束时刻";
     cell.detailTextLabel.text = val.length ? val : @"已停用（点击设置）";
-    cell.detailTextLabel.textColor = val.length ? UIColor.labelColor : UIColor.tertiaryLabelColor;
+    cell.detailTextLabel.textColor = val.length ? afInkColor() : UIColor.tertiaryLabelColor;
     return cell;
 }
 
@@ -2460,7 +2647,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"更新日志";
-    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    afThemeApply(self);
     if (self.navigationController.viewControllers.firstObject == self) {
         self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"关闭" style:UIBarButtonItemStylePlain target:self action:@selector(close)];
     }
@@ -2478,25 +2665,25 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 
     // 顶部版本卡片
     UIView *headerCard = [[UIView alloc] init];
-    headerCard.backgroundColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:0.09];
-    headerCard.layer.cornerRadius = 16;
+    afGlassCard(headerCard, 20);
+    headerCard.backgroundColor = [afAccentGreen() colorWithAlphaComponent:0.15];
     headerCard.translatesAutoresizingMaskIntoConstraints = NO;
 
     UIImageView *badgeIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"sparkles"]];
-    badgeIcon.tintColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+    badgeIcon.tintColor = afDeepTeal();
     badgeIcon.contentMode = UIViewContentModeScaleAspectFit;
     badgeIcon.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *verTitle = [[UILabel alloc] init];
     verTitle.text = @"知遥专属版 · v3.4.0";
     verTitle.font = [UIFont systemFontOfSize:18 weight:UIFontWeightBold];
-    verTitle.textColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+    verTitle.textColor = afDeepTeal();
     verTitle.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *verSub = [[UILabel alloc] init];
     verSub.text = @"含原版 v3.3.2 · 本版详细更新说明";
     verSub.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
-    verSub.textColor = UIColor.secondaryLabelColor;
+    verSub.textColor = afMutedColor();
     verSub.translatesAutoresizingMaskIntoConstraints = NO;
 
     [headerCard addSubview:badgeIcon];
@@ -2537,7 +2724,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
                 @"【蚂蚁新村：请走超时好友开关】设置页新增“蚂蚁新村请走超时好友”开关（默认开启），关闭后不再自动请走自己家摆满 121 分钟的好友小摊。",
                 @"【设置页：真爱树卡片去掉多余箭头】“真爱树攒能量（每日一次）”卡片右侧只保留开关，不再叠加向右箭头与开关重合。",
                 @"【修复日志面板按钮重影】面板已打开或重复点击绿叶时不再叠加弹出第二个面板，顶部按钮不会再出现重影。",
-                @"【常用开关展开不再挤压】半屏时展开“常用开关”会把面板临时加高（约 630 高度，可再上拉到全屏），“后台循环”等四行开关完整显示不再被压缩或遮挡；收起后恢复半屏。"
+                @"【常用开关展开不再挤压】半屏时展开“常用开关”会把面板临时加高（约 630 高度，可再上拉到全屏），“后台循环”等四行开关完整显示不再被压缩或遮挡；收起后恢复半屏。",
+                @"【全新界面视觉升级】整体换装天空蓝渐变 + 毛玻璃卡片风格：主面板统计区、快捷按钮、常用开关卡片、分类入口、功能设置全部行、更新日志与各子页面统一圆角玻璃卡片、彩色图标徽标与柔和阴影；仅调整外观，所有开关与功能逻辑保持不变。"
             ]
         },
         @{
@@ -2585,23 +2773,22 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 
 - (UIView *)buildSectionCardWithTitle:(NSString *)title icon:(NSString *)iconName items:(NSArray<NSString *> *)items {
     UIView *card = [[UIView alloc] init];
-    card.backgroundColor = UIColor.systemBackgroundColor;
-    card.layer.cornerRadius = 16;
+    afGlassCard(card, 20);
     card.translatesAutoresizingMaskIntoConstraints = NO;
 
     UIImageView *iconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:iconName]];
-    iconView.tintColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+    iconView.tintColor = afDeepTeal();
     iconView.contentMode = UIViewContentModeScaleAspectFit;
     iconView.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.text = title;
     titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
-    titleLabel.textColor = UIColor.labelColor;
+    titleLabel.textColor = afInkColor();
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
 
     UIView *divider = [[UIView alloc] init];
-    divider.backgroundColor = UIColor.separatorColor;
+    divider.backgroundColor = [afMutedColor() colorWithAlphaComponent:0.16];
     divider.alpha = 0.35;
     divider.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -2619,7 +2806,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         UILabel *dot = [[UILabel alloc] init];
         dot.text = @"•";
         dot.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
-        dot.textColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+        dot.textColor = afDeepTeal();
         [dot setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
 
         UILabel *itemLabel = [[UILabel alloc] init];
@@ -2627,7 +2814,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         ps.lineSpacing = 3;
         itemLabel.attributedText = [[NSAttributedString alloc] initWithString:text attributes:@{
             NSFontAttributeName: [UIFont systemFontOfSize:13.5],
-            NSForegroundColorAttributeName: UIColor.labelColor,
+            NSForegroundColorAttributeName: afInkColor(),
             NSParagraphStyleAttributeName: ps
         }];
         itemLabel.numberOfLines = 0;
@@ -2672,7 +2859,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"抓包记录（H5 请求）";
-    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    afThemeApply(self);
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight = 70;
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"返回" style:UIBarButtonItemStylePlain target:self action:@selector(close)];
@@ -2700,6 +2888,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     // 最新的记录排在最上面
     NSDictionary *record = sRPCCaptureRecords[sRPCCaptureRecords.count - 1 - indexPath.row];
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    cell.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.62];
     cell.textLabel.text = [NSString stringWithFormat:@"%@  %@  %@", record[@"dir"], record[@"op"], record[@"time"]];
     cell.textLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     cell.textLabel.numberOfLines = 0;
@@ -2715,7 +2904,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"功能设置";
-    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    afThemeApply(self);
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"返回" style:UIBarButtonItemStylePlain target:self action:@selector(close)];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"更新日志" style:UIBarButtonItemStylePlain target:self action:@selector(showChangelog)];
     
@@ -2729,16 +2918,16 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [scrollView addSubview:contentView];
     
     UIView *quietTipCard = [[UIView alloc] init];
-    quietTipCard.backgroundColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:0.08];
-    quietTipCard.layer.cornerRadius = 14;
+    afGlassCard(quietTipCard, 20);
+    quietTipCard.backgroundColor = [afAccentGreen() colorWithAlphaComponent:0.13];
     quietTipCard.translatesAutoresizingMaskIntoConstraints = NO;
     UIImageView *quietIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"clock.fill"]];
-    quietIcon.tintColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+    quietIcon.tintColor = afDeepTeal();
     quietIcon.translatesAutoresizingMaskIntoConstraints = NO;
     UILabel *quietLabel = [[UILabel alloc] init];
     quietLabel.text = [NSString stringWithFormat:@"能量优先静默期（可自定义）：每日 %@ 暂停所有日常任务，全力优先收取能量；其余时段按设定时刻自动执行。", [AntForestManager.sharedInstance quietWindowsDescription]];
     quietLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
-    quietLabel.textColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+    quietLabel.textColor = afInkColor();
     quietLabel.numberOfLines = 0;
     quietLabel.translatesAutoresizingMaskIntoConstraints = NO;
     self.quietTipLabel = quietLabel;
@@ -2765,16 +2954,15 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UISwitch *loveTreeSwitch = [[UISwitch alloc] init]; loveTreeSwitch.on = AntForestManager.sharedInstance.enableLoveTreeDonate; loveTreeSwitch.translatesAutoresizingMaskIntoConstraints = NO; [loveTreeSwitch addTarget:self action:@selector(toggleLoveTreeDonate:) forControlEvents:UIControlEventValueChanged]; [loveTree addSubview:loveTreeSwitch];
 
     UIView *speedCard = [[UIView alloc] init];
-    speedCard.backgroundColor = UIColor.systemBackgroundColor;
-    speedCard.layer.cornerRadius = 16;
+    afGlassCard(speedCard, 20);
     speedCard.translatesAutoresizingMaskIntoConstraints = NO;
     UIImageView *speedIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"speedometer"]];
-    speedIcon.tintColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+    speedIcon.tintColor = afDeepTeal();
     speedIcon.translatesAutoresizingMaskIntoConstraints = NO;
     UILabel *speedTitle = [[UILabel alloc] init];
     speedTitle.text = @"收取节奏档位";
     speedTitle.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
-    speedTitle.textColor = UIColor.labelColor;
+    speedTitle.textColor = afInkColor();
     speedTitle.translatesAutoresizingMaskIntoConstraints = NO;
     UILabel *speedDetail = [[UILabel alloc] init];
     NSInteger curSpeedMode = AntForestManager.sharedInstance.collectSpeedMode;
@@ -2785,7 +2973,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
             ? @"速度稍快一些，收能量更省时"
             : @"慢速模拟真人，更不容易被限制（推荐）");
     speedDetail.font = [UIFont systemFontOfSize:11];
-    speedDetail.textColor = (curSpeedMode == 2) ? UIColor.systemOrangeColor : UIColor.secondaryLabelColor;
+    speedDetail.textColor = (curSpeedMode == 2) ? UIColor.systemOrangeColor : afMutedColor();
     speedDetail.numberOfLines = 2;
     speedDetail.adjustsFontSizeToFitWidth = YES;
     speedDetail.minimumScaleFactor = 0.75;
@@ -2793,6 +2981,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     self.speedModeDetailLabel = speedDetail;
     UISegmentedControl *speedControl = [[UISegmentedControl alloc] initWithItems:@[@"安全", @"均衡", @"极速"]];
     speedControl.selectedSegmentIndex = curSpeedMode;
+    afStyleSegmented(speedControl);
     [speedControl addTarget:self action:@selector(changeCollectSpeedMode:) forControlEvents:UIControlEventValueChanged];
     speedControl.translatesAutoresizingMaskIntoConstraints = NO;
     [speedCard addSubview:speedIcon];
@@ -2937,27 +3126,72 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [patrolNewSwitch.trailingAnchor constraintEqualToAnchor:patrolNew.trailingAnchor constant:-18], [patrolNewSwitch.centerYAnchor constraintEqualToAnchor:patrolNew.centerYAnchor],
         [ecoLifeSwitch.trailingAnchor constraintEqualToAnchor:ecoLife.trailingAnchor constant:-18], [ecoLifeSwitch.centerYAnchor constraintEqualToAnchor:ecoLife.centerYAnchor],
     ]];
+    afTintSwitches(contentView);
 }
 
 - (UIButton *)settingsButtonWithTitle:(NSString *)title detail:(NSString *)detail icon:(NSString *)icon action:(SEL)action showChevron:(BOOL)showChevron {
-    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem]; button.backgroundColor = UIColor.systemBackgroundColor; button.layer.cornerRadius = 16; button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft; button.translatesAutoresizingMaskIntoConstraints = NO; if (action) [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    UIImageView *image = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icon]]; image.tintColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0]; image.translatesAutoresizingMaskIntoConstraints = NO;
-    UILabel *titleLabel = [[UILabel alloc] init]; titleLabel.text = title; titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold]; titleLabel.textColor = UIColor.labelColor; titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    UILabel *detailLabel = [[UILabel alloc] init]; detailLabel.text = detail; detailLabel.font = [UIFont systemFontOfSize:11]; detailLabel.textColor = UIColor.secondaryLabelColor; detailLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    afGlassCard(button, 18);
+    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    if (action) [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+
+    UIView *iconBadge = [[UIView alloc] init];
+    iconBadge.backgroundColor = [afAccentGreen() colorWithAlphaComponent(0.14)];
+    iconBadge.layer.cornerRadius = 13;
+    iconBadge.layer.borderWidth = 1;
+    iconBadge.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.65].CGColor;
+    iconBadge.userInteractionEnabled = NO;
+    iconBadge.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIImageView *image = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icon]];
+    image.tintColor = afDeepTeal();
+    image.contentMode = UIViewContentModeScaleAspectFit;
+    image.userInteractionEnabled = NO;
+    image.translatesAutoresizingMaskIntoConstraints = NO;
+    [iconBadge addSubview:image];
+
+    UILabel *titleLabel = [[UILabel alloc] init];
+    titleLabel.text = title;
+    titleLabel.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightSemibold];
+    titleLabel.textColor = afInkColor();
+    titleLabel.userInteractionEnabled = NO;
+    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILabel *detailLabel = [[UILabel alloc] init];
+    detailLabel.text = detail;
+    detailLabel.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightRegular];
+    detailLabel.textColor = afMutedColor();
+    detailLabel.userInteractionEnabled = NO;
+    detailLabel.translatesAutoresizingMaskIntoConstraints = NO;
     detailLabel.tag = 1002;
     detailLabel.numberOfLines = 2;
     detailLabel.adjustsFontSizeToFitWidth = YES;
     detailLabel.minimumScaleFactor = 0.75;
-    UIImageView *chevron = (showChevron && action) ? [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"]] : nil; chevron.tintColor = UIColor.systemGray3Color; chevron.translatesAutoresizingMaskIntoConstraints = NO;
-    [button addSubview:image]; [button addSubview:titleLabel]; [button addSubview:detailLabel]; if (chevron) [button addSubview:chevron];
+
+    UIImageView *chevron = (showChevron && action) ? [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"]] : nil;
+    chevron.tintColor = [afMutedColor() colorWithAlphaComponent:0.6];
+    chevron.userInteractionEnabled = NO;
+    chevron.translatesAutoresizingMaskIntoConstraints = NO;
+
+    [button addSubview:iconBadge]; [button addSubview:titleLabel]; [button addSubview:detailLabel]; if (chevron) [button addSubview:chevron];
     [NSLayoutConstraint activateConstraints:@[
-        [image.leadingAnchor constraintEqualToAnchor:button.leadingAnchor constant:18], [image.centerYAnchor constraintEqualToAnchor:button.centerYAnchor], [image.widthAnchor constraintEqualToConstant:22], [image.heightAnchor constraintEqualToConstant:22],
-        [titleLabel.topAnchor constraintEqualToAnchor:button.topAnchor constant:12], [titleLabel.leadingAnchor constraintEqualToAnchor:image.trailingAnchor constant:12],
+        [iconBadge.leadingAnchor constraintEqualToAnchor:button.leadingAnchor constant:14],
+        [iconBadge.centerYAnchor constraintEqualToAnchor:button.centerYAnchor],
+        [iconBadge.widthAnchor constraintEqualToConstant:36],
+        [iconBadge.heightAnchor constraintEqualToConstant:36],
+        [image.centerXAnchor constraintEqualToAnchor:iconBadge.centerXAnchor],
+        [image.centerYAnchor constraintEqualToAnchor:iconBadge.centerYAnchor],
+        [image.widthAnchor constraintEqualToConstant:19],
+        [image.heightAnchor constraintEqualToConstant:19],
+        [titleLabel.topAnchor constraintEqualToAnchor:button.topAnchor constant:12],
+        [titleLabel.leadingAnchor constraintEqualToAnchor:iconBadge.trailingAnchor constant:12],
         [titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:button.trailingAnchor constant:-76],
-        [detailLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:3], [detailLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
+        [detailLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:3],
+        [detailLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
         [detailLabel.trailingAnchor constraintLessThanOrEqualToAnchor:button.trailingAnchor constant:-76],
     ]];
-    if (chevron) [NSLayoutConstraint activateConstraints:@[[chevron.trailingAnchor constraintEqualToAnchor:button.trailingAnchor constant:-18], [chevron.centerYAnchor constraintEqualToAnchor:button.centerYAnchor]]];
+    if (chevron) [NSLayoutConstraint activateConstraints:@[[chevron.trailingAnchor constraintEqualToAnchor:button.trailingAnchor constant:-16], [chevron.centerYAnchor constraintEqualToAnchor:button.centerYAnchor]]];
     return button;
 }
 
@@ -3108,11 +3342,11 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UILabel *detailLabel = (UILabel *)[self.riskCooldownButton viewWithTag:1002];
     if (detailLabel) {
         detailLabel.text = [AntForestManager.sharedInstance forestRiskCooldownStatusText];
-        detailLabel.textColor = active ? [UIColor systemOrangeColor] : UIColor.secondaryLabelColor;
+        detailLabel.textColor = active ? [UIColor systemOrangeColor] : afMutedColor();
     }
     self.riskCooldownButton.backgroundColor = active
         ? [UIColor colorWithRed:1.0 green:0.58 blue:0.0 alpha:0.12]
-        : UIColor.systemBackgroundColor;
+        : [UIColor colorWithWhite:1.0 alpha:0.78];
 }
 
 - (void)handleRiskCooldownTap {
@@ -3144,7 +3378,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
             : ((mode == 1)
                 ? @"速度稍快一些，收能量更省时"
                 : @"慢速模拟真人，更不容易被限制（推荐）");
-        self.speedModeDetailLabel.textColor = (mode == 2) ? UIColor.systemOrangeColor : UIColor.secondaryLabelColor;
+        self.speedModeDetailLabel.textColor = (mode == 2) ? UIColor.systemOrangeColor : afMutedColor();
     }
     NSString *modeLog = (mode == 2)
         ? @"收取节奏：已切换为【极速档】（极快速度抢收，容易触发蚂蚁森林封控）"
@@ -3235,12 +3469,12 @@ static NSInteger afLogCategoryForText(NSString *text) {
 
 static UIColor *afCategoryColor(NSInteger cat) {
     switch (cat) {
-        case 1: return [UIColor colorWithRed:0.08 green:0.60 blue:0.24 alpha:1.0]; // 森林绿
-        case 2: return [UIColor colorWithRed:0.86 green:0.24 blue:0.27 alpha:1.0]; // 庄园红
-        case 3: return [UIColor colorWithRed:0.09 green:0.55 blue:0.86 alpha:1.0]; // 海洋蓝
-        case 4: return [UIColor colorWithRed:0.93 green:0.53 blue:0.09 alpha:1.0]; // 农场橙
-        case 5: return [UIColor colorWithRed:0.60 green:0.22 blue:0.82 alpha:1.0]; // 任务紫
-        default: return [UIColor colorWithRed:0.34 green:0.38 blue:0.43 alpha:1.0]; // 系统灰
+        case 1: return afThemeColor(0x25B882, 1.0); // 森林绿
+        case 2: return afThemeColor(0xF3706C, 1.0); // 庄园珊瑚红
+        case 3: return afThemeColor(0x3A9FE8, 1.0); // 海洋蓝
+        case 4: return afThemeColor(0xF29B3D, 1.0); // 农场橙
+        case 5: return afThemeColor(0x8279E8, 1.0); // 任务紫
+        default: return afThemeColor(0x627D8E, 1.0); // 系统蓝灰
     }
 }
 
@@ -3257,25 +3491,25 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithRed:0.97 green:0.98 blue:0.99 alpha:1.0];
+    afThemeApply(self);
     self.switchesExpanded = NO;
     self.selectedCategory = 0;
 
     UIView *grabber = [[UIView alloc] init];
-    grabber.backgroundColor = [UIColor systemGray4Color];
+    grabber.backgroundColor = [afMutedColor() colorWithAlphaComponent:0.35];
     grabber.layer.cornerRadius = 2.5;
     grabber.translatesAutoresizingMaskIntoConstraints = NO;
 
     // 1. 顶部左侧：今日 / 累计两行紧凑统计
     self.todayLabel = [[UILabel alloc] init];
     self.todayLabel.font = [UIFont monospacedDigitSystemFontOfSize:16 weight:UIFontWeightBold];
-    self.todayLabel.textColor = [UIColor colorWithRed:0.10 green:0.18 blue:0.14 alpha:1.0];
+    self.todayLabel.textColor = afInkColor();
     self.todayLabel.adjustsFontSizeToFitWidth = YES;
     self.todayLabel.minimumScaleFactor = 0.78;
 
     self.totalLabel = [[UILabel alloc] init];
     self.totalLabel.font = [UIFont monospacedDigitSystemFontOfSize:16 weight:UIFontWeightBold];
-    self.totalLabel.textColor = [UIColor colorWithRed:0.10 green:0.18 blue:0.14 alpha:1.0];
+    self.totalLabel.textColor = afInkColor();
     self.totalLabel.adjustsFontSizeToFitWidth = YES;
     self.totalLabel.minimumScaleFactor = 0.78;
 
@@ -3286,6 +3520,9 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     leftStats.spacing = 8;
     leftStats.alignment = UIStackViewAlignmentLeading;
     leftStats.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *statsCard = [[UIView alloc] init];
+    afGlassCard(statsCard, 20);
+    statsCard.translatesAutoresizingMaskIntoConstraints = NO;
 
     // 2. 顶部右侧：5 个圆形工具按钮（清空 / 复制 / 浇水 / 刷新扫描 / 设置）
     UIButton *clearButton = [self topBarButtonWithIcon:@"trash.fill" action:@selector(clearLogs) accessibilityLabel:@"清空日志"];
@@ -3310,32 +3547,39 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     NSString *verTitle = @"当前版本：知遥专属版 · v3.4.0";
 #endif
     [versionButton setTitle:verTitle forState:UIControlStateNormal];
-    [versionButton setTitleColor:[UIColor systemGrayColor] forState:UIControlStateNormal];
-    versionButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    [versionButton setTitleColor:afMutedColor() forState:UIControlStateNormal];
+    versionButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    versionButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.55];
+    versionButton.layer.cornerRadius = 10;
+    versionButton.contentEdgeInsets = UIEdgeInsetsMake(0, 10, 0, 10);
     UIImage *vBadge = afSymbolImage(@"checkmark.seal.fill", @"info.circle.fill", 11, UIImageSymbolWeightMedium);
     [versionButton setImage:vBadge forState:UIControlStateNormal];
-    versionButton.tintColor = [UIColor systemGray2Color];
+    versionButton.tintColor = afAccentGreen();
     versionButton.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
     versionButton.imageEdgeInsets = UIEdgeInsetsMake(0, 4, 0, -4);
     [versionButton addTarget:self action:@selector(showChangelog) forControlEvents:UIControlEventTouchUpInside];
 
     // 4. 可折叠「常用开关」胶囊栏
     UIButton *toggleCapsule = [UIButton buttonWithType:UIButtonTypeCustom];
-    toggleCapsule.backgroundColor = UIColor.whiteColor;
+    toggleCapsule.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.74];
     toggleCapsule.layer.cornerRadius = 19;
     toggleCapsule.layer.borderWidth = 1;
-    toggleCapsule.layer.borderColor = [UIColor colorWithRed:0.88 green:0.91 blue:0.90 alpha:1.0].CGColor;
+    toggleCapsule.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.9].CGColor;
+    toggleCapsule.layer.shadowColor = afThemeColor(0x1E5670, 1.0).CGColor;
+    toggleCapsule.layer.shadowOpacity = 0.10;
+    toggleCapsule.layer.shadowRadius = 10;
+    toggleCapsule.layer.shadowOffset = CGSizeMake(0, 4);
     toggleCapsule.translatesAutoresizingMaskIntoConstraints = NO;
     [toggleCapsule addTarget:self action:@selector(toggleSwitchesPanel) forControlEvents:UIControlEventTouchUpInside];
 
     UIView *leftLine = [[UIView alloc] init];
-    leftLine.backgroundColor = [UIColor colorWithRed:0.32 green:0.80 blue:0.46 alpha:0.85];
+    leftLine.backgroundColor = [afAccentGreen() colorWithAlphaComponent:0.8];
     leftLine.layer.cornerRadius = 1;
     leftLine.userInteractionEnabled = NO;
     leftLine.translatesAutoresizingMaskIntoConstraints = NO;
 
     UIView *rightLine = [[UIView alloc] init];
-    rightLine.backgroundColor = [UIColor colorWithRed:0.32 green:0.80 blue:0.46 alpha:0.85];
+    rightLine.backgroundColor = [afAccentGreen() colorWithAlphaComponent:0.8];
     rightLine.layer.cornerRadius = 1;
     rightLine.userInteractionEnabled = NO;
     rightLine.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3343,7 +3587,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UILabel *toggleLabel = [[UILabel alloc] init];
     toggleLabel.text = @"▼  常用开关  ▼";
     toggleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
-    toggleLabel.textColor = [UIColor colorWithRed:0.07 green:0.34 blue:0.18 alpha:1.0];
+    toggleLabel.textColor = afInkColor();
     toggleLabel.userInteractionEnabled = NO;
     toggleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     self.switchToggleLabel = toggleLabel;
@@ -3370,11 +3614,11 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UILabel *autoLabel = [[UILabel alloc] init];
     autoLabel.text = @"自动收取";
     autoLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    autoLabel.textColor = UIColor.labelColor;
+    autoLabel.textColor = afInkColor();
     UILabel *autoDetail = [[UILabel alloc] init];
     autoDetail.text = @"智能扫描成熟能量并自动拾取";
     autoDetail.font = [UIFont systemFontOfSize:11.5];
-    autoDetail.textColor = UIColor.secondaryLabelColor;
+    autoDetail.textColor = afMutedColor();
     UIStackView *autoText = [[UIStackView alloc] initWithArrangedSubviews:@[autoLabel, autoDetail]];
     autoText.axis = UILayoutConstraintAxisVertical; autoText.spacing = 2;
     UISwitch *autoSwitch = [[UISwitch alloc] init];
@@ -3396,11 +3640,11 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UILabel *selfLabel = [[UILabel alloc] init];
     selfLabel.text = @"收取自己能量";
     selfLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    selfLabel.textColor = UIColor.labelColor;
+    selfLabel.textColor = afInkColor();
     UILabel *selfDetail = [[UILabel alloc] init];
     selfDetail.text = @"优先收取本人森林产生的成熟能量";
     selfDetail.font = [UIFont systemFontOfSize:11.5];
-    selfDetail.textColor = UIColor.secondaryLabelColor;
+    selfDetail.textColor = afMutedColor();
     UIStackView *selfText = [[UIStackView alloc] initWithArrangedSubviews:@[selfLabel, selfDetail]];
     selfText.axis = UILayoutConstraintAxisVertical; selfText.spacing = 2;
     UISwitch *selfSwitch = [[UISwitch alloc] init];
@@ -3415,11 +3659,11 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UILabel *rainLabel = [[UILabel alloc] init];
     rainLabel.text = @"自动能量雨";
     rainLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    rainLabel.textColor = UIColor.labelColor;
+    rainLabel.textColor = afInkColor();
     UILabel *rainDetail = [[UILabel alloc] init];
     rainDetail.text = @"首页后台满分收能量雨（设置页指定赠好友）";
     rainDetail.font = [UIFont systemFontOfSize:11.5];
-    rainDetail.textColor = UIColor.secondaryLabelColor;
+    rainDetail.textColor = afMutedColor();
     rainDetail.numberOfLines = 0;
     UIStackView *rainText = [[UIStackView alloc] initWithArrangedSubviews:@[rainLabel, rainDetail]];
     rainText.axis = UILayoutConstraintAxisVertical; rainText.spacing = 2;
@@ -3437,16 +3681,18 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UILabel *loopLabel = [[UILabel alloc] init];
     loopLabel.text = @"后台循环";
     loopLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    loopLabel.textColor = UIColor.labelColor;
+    loopLabel.textColor = afInkColor();
     UILabel *loopDetail = [[UILabel alloc] init];
     loopDetail.text = @"每隔设定分钟自动巡检收能量、照看庄园与任务";
     loopDetail.font = [UIFont systemFontOfSize:11.5];
-    loopDetail.textColor = UIColor.secondaryLabelColor;
+    loopDetail.textColor = afMutedColor();
     loopDetail.numberOfLines = 0;
     UIStackView *loopText = [[UIStackView alloc] initWithArrangedSubviews:@[loopLabel, loopDetail]];
     loopText.axis = UILayoutConstraintAxisVertical; loopText.spacing = 2;
     UIButton *intervalButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    intervalButton.layer.borderWidth = 1; intervalButton.layer.borderColor = UIColor.systemGray5Color.CGColor; intervalButton.layer.cornerRadius = 10;
+    intervalButton.layer.borderWidth = 1; intervalButton.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.9].CGColor; intervalButton.layer.cornerRadius = 10;
+    intervalButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.66];
+    [intervalButton setTitleColor:afDeepTeal() forState:UIControlStateNormal];
     intervalButton.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
     [intervalButton addTarget:self action:@selector(showIntervalSettings) forControlEvents:UIControlEventTouchUpInside];
     self.intervalButton = intervalButton;
@@ -3465,10 +3711,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     loopRow.alignment = UIStackViewAlignmentCenter; loopRow.distribution = UIStackViewDistributionFill; loopRow.spacing = 10; loopRow.translatesAutoresizingMaskIntoConstraints = NO;
 
     UIView *card = [[UIView alloc] init];
-    card.backgroundColor = [UIColor whiteColor];
-    card.layer.cornerRadius = 18;
-    card.layer.borderWidth = 1;
-    card.layer.borderColor = [UIColor systemGray5Color].CGColor;
+    afGlassCard(card, 24);
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.hidden = YES;
     self.switchCard = card;
@@ -3535,9 +3778,11 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     self.tableView.estimatedRowHeight = 52;
     self.tableView.backgroundColor = [UIColor clearColor];
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.tableView.backgroundColor = [UIColor clearColor];
     self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
 
     [self.view addSubview:grabber];
+    [self.view addSubview:statsCard];
     [self.view addSubview:leftStats];
     [self.view addSubview:rightButtons];
     [self.view addSubview:versionButton];
@@ -3550,6 +3795,10 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
         [grabber.widthAnchor constraintEqualToConstant:40],
         [grabber.heightAnchor constraintEqualToConstant:5],
 
+        [statsCard.topAnchor constraintEqualToAnchor:leftStats.topAnchor constant:-6],
+        [statsCard.bottomAnchor constraintEqualToAnchor:leftStats.bottomAnchor constant:6],
+        [statsCard.leadingAnchor constraintEqualToAnchor:leftStats.leadingAnchor constant:-8],
+        [statsCard.trailingAnchor constraintEqualToAnchor:leftStats.trailingAnchor constant:8],
         [leftStats.topAnchor constraintEqualToAnchor:grabber.bottomAnchor constant:12],
         [leftStats.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
         [leftStats.trailingAnchor constraintLessThanOrEqualToAnchor:rightButtons.leadingAnchor constant:-8],
@@ -3557,7 +3806,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
         [rightButtons.centerYAnchor constraintEqualToAnchor:leftStats.centerYAnchor],
         [rightButtons.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
 
-        [versionButton.topAnchor constraintEqualToAnchor:leftStats.bottomAnchor constant:10],
+        [versionButton.topAnchor constraintEqualToAnchor:leftStats.bottomAnchor constant:16],
         [versionButton.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [versionButton.heightAnchor constraintEqualToConstant:20],
 
@@ -3573,20 +3822,24 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     ]];
 
     [self updateCategorySelectionStyles];
+    afTintSwitches(self.view);
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onLogUpdated) name:@"LogUpdated" object:nil];
     [self refresh];
 }
 
 - (UIStackView *)compactStatRowWithIcon:(NSString *)iconName label:(UILabel *)label {
     UIView *badge = [[UIView alloc] init];
-    badge.backgroundColor = [UIColor colorWithRed:0.08 green:0.34 blue:0.19 alpha:0.10];
+    badge.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.80];
     badge.layer.cornerRadius = 15;
+    badge.layer.borderWidth = 1;
+    badge.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.92].CGColor;
     badge.translatesAutoresizingMaskIntoConstraints = NO;
     [badge.widthAnchor constraintEqualToConstant:30].active = YES;
     [badge.heightAnchor constraintEqualToConstant:30].active = YES;
 
+    BOOL warm = [iconName containsString:@"sun"];
     UIImageView *iv = [[UIImageView alloc] initWithImage:afSymbolImage(iconName, @"leaf.fill", 14, UIImageSymbolWeightSemibold)];
-    iv.tintColor = [UIColor colorWithRed:0.07 green:0.32 blue:0.18 alpha:1.0];
+    iv.tintColor = warm ? afAccentOrange() : afAccentGreen();
     iv.contentMode = UIViewContentModeScaleAspectFit;
     iv.translatesAutoresizingMaskIntoConstraints = NO;
     [badge addSubview:iv];
@@ -3608,34 +3861,49 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UIColor *color = afCategoryColor(cat);
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
     btn.tag = cat;
-    btn.layer.cornerRadius = 14;
+    btn.layer.cornerRadius = 18;
     btn.layer.borderWidth = 1;
-    btn.backgroundColor = [color colorWithAlphaComponent:0.07];
-    btn.layer.borderColor = [color colorWithAlphaComponent:0.24].CGColor;
+    btn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.76];
+    btn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.9].CGColor;
+    btn.layer.shadowColor = afThemeColor(0x1E5670, 1.0).CGColor;
+    btn.layer.shadowOpacity = 0.08;
+    btn.layer.shadowRadius = 10;
+    btn.layer.shadowOffset = CGSizeMake(0, 4);
     [btn addTarget:self action:@selector(onCategoryTapped:) forControlEvents:UIControlEventTouchUpInside];
+
+    UIView *iconBg = [[UIView alloc] init];
+    iconBg.backgroundColor = [color colorWithAlphaComponent:0.13];
+    iconBg.layer.cornerRadius = 12;
+    iconBg.userInteractionEnabled = NO;
+    iconBg.translatesAutoresizingMaskIntoConstraints = NO;
 
     UIImageView *iv = [[UIImageView alloc] initWithImage:afCategoryIcon(cat, 20)];
     iv.tintColor = color;
     iv.contentMode = UIViewContentModeScaleAspectFit;
     iv.userInteractionEnabled = NO;
     iv.translatesAutoresizingMaskIntoConstraints = NO;
+    [iconBg addSubview:iv];
 
     UILabel *lbl = [[UILabel alloc] init];
     lbl.text = title;
-    lbl.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightMedium];
-    lbl.textColor = color;
+    lbl.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold];
+    lbl.textColor = (cat == 6) ? afInkColor() : color;
     lbl.textAlignment = NSTextAlignmentCenter;
     lbl.userInteractionEnabled = NO;
     lbl.translatesAutoresizingMaskIntoConstraints = NO;
 
-    [btn addSubview:iv];
+    [btn addSubview:iconBg];
     [btn addSubview:lbl];
     [NSLayoutConstraint activateConstraints:@[
-        [iv.centerXAnchor constraintEqualToAnchor:btn.centerXAnchor],
-        [iv.topAnchor constraintEqualToAnchor:btn.topAnchor constant:10],
-        [iv.widthAnchor constraintEqualToConstant:24],
-        [iv.heightAnchor constraintEqualToConstant:24],
-        [lbl.topAnchor constraintEqualToAnchor:iv.bottomAnchor constant:5],
+        [iconBg.centerXAnchor constraintEqualToAnchor:btn.centerXAnchor],
+        [iconBg.topAnchor constraintEqualToAnchor:btn.topAnchor constant:5],
+        [iconBg.widthAnchor constraintEqualToConstant:34],
+        [iconBg.heightAnchor constraintEqualToConstant:34],
+        [iv.centerXAnchor constraintEqualToAnchor:iconBg.centerXAnchor],
+        [iv.centerYAnchor constraintEqualToAnchor:iconBg.centerYAnchor],
+        [iv.widthAnchor constraintEqualToConstant:20],
+        [iv.heightAnchor constraintEqualToConstant:20],
+        [lbl.topAnchor constraintEqualToAnchor:iconBg.bottomAnchor constant:1],
         [lbl.centerXAnchor constraintEqualToAnchor:btn.centerXAnchor],
     ]];
     return btn;
@@ -3653,9 +3921,9 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     for (UIButton *btn in self.categoryButtons) {
         UIColor *color = afCategoryColor(btn.tag);
         BOOL selected = (self.selectedCategory == btn.tag);
-        btn.backgroundColor = [color colorWithAlphaComponent:selected ? 0.18 : 0.06];
+        btn.backgroundColor = selected ? [color colorWithAlphaComponent:0.16] : [UIColor colorWithWhite:1.0 alpha:0.76];
         btn.layer.borderWidth = selected ? 1.8 : 1.0;
-        btn.layer.borderColor = [color colorWithAlphaComponent:selected ? 0.85 : 0.22].CGColor;
+        btn.layer.borderColor = selected ? [color colorWithAlphaComponent:0.88].CGColor : [UIColor colorWithWhite:1.0 alpha:0.9].CGColor;
     }
 }
 
@@ -3737,16 +4005,18 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
 
 - (UIView *)iconWithName:(NSString *)name size:(CGFloat)size {
     UIImageView *imageView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:name]];
-    imageView.tintColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+    imageView.tintColor = afDeepTeal();
     imageView.contentMode = UIViewContentModeScaleAspectFit;
     if (size <= 26) {
-        UIView *badge = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 30, 30)];
-        badge.backgroundColor = [UIColor colorWithRed:0.90 green:0.95 blue:0.91 alpha:1.0];
-        badge.layer.cornerRadius = 15;
-        imageView.frame = CGRectMake(8, 8, 14, 14);
+        UIView *badge = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 34, 34)];
+        badge.backgroundColor = [afAccentGreen() colorWithAlphaComponent:0.15];
+        badge.layer.cornerRadius = 12;
+        badge.layer.borderWidth = 1;
+        badge.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.65].CGColor;
+        imageView.frame = CGRectMake(9, 9, 16, 16);
         [badge addSubview:imageView];
-        [badge.widthAnchor constraintEqualToConstant:30].active = YES;
-        [badge.heightAnchor constraintEqualToConstant:30].active = YES;
+        [badge.widthAnchor constraintEqualToConstant:34].active = YES;
+        [badge.heightAnchor constraintEqualToConstant:34].active = YES;
         return badge;
     }
     return imageView;
@@ -3757,10 +4027,15 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightSemibold];
     UIImage *img = [UIImage systemImageNamed:iconName withConfiguration:config];
     [btn setImage:img forState:UIControlStateNormal];
-    btn.tintColor = [UIColor colorWithRed:0.07 green:0.32 blue:0.18 alpha:1.0];
-    btn.backgroundColor = [UIColor colorWithRed:0.08 green:0.34 blue:0.19 alpha:0.10];
+    btn.tintColor = afDeepTeal();
+    btn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.80];
     btn.layer.cornerRadius = 17.5;
-    btn.layer.masksToBounds = YES;
+    btn.layer.borderWidth = 1;
+    btn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.92].CGColor;
+    btn.layer.shadowColor = afThemeColor(0x1E5670, 1.0).CGColor;
+    btn.layer.shadowOpacity = 0.12;
+    btn.layer.shadowRadius = 8;
+    btn.layer.shadowOffset = CGSizeMake(0, 3);
     btn.accessibilityLabel = label;
     if (action) [btn addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     btn.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3935,11 +4210,12 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         cell.backgroundColor = [UIColor clearColor];
+        cell.contentView.backgroundColor = [UIColor clearColor];
 
         seqLabel = [[UILabel alloc] init];
         seqLabel.tag = 10;
         seqLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
-        seqLabel.textColor = [UIColor systemGrayColor];
+        seqLabel.textColor = afMutedColor();
         seqLabel.textAlignment = NSTextAlignmentRight;
         seqLabel.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -3951,7 +4227,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
         timeLabel = [[UILabel alloc] init];
         timeLabel.tag = 12;
         timeLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightRegular];
-        timeLabel.textColor = [UIColor systemGrayColor];
+        timeLabel.textColor = afMutedColor();
         timeLabel.translatesAutoresizingMaskIntoConstraints = NO;
 
         bodyLabel = [[UILabel alloc] init];
