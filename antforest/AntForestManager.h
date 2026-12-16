@@ -168,8 +168,8 @@ NS_ASSUME_NONNULL_BEGIN
 -(void)closeManorTaskPanelOnWebView;
 -(void)enterManorFarm;
 -(void)checkAndRunManorAutomations;
--(void)cancelManorHireScan;
--(void)performMaintenance:(BOOL)force; // 定期整理：落盘日志、清理过大的临时缓存 // 关闭“自动雇佣好友小鸡”时终止进行中的雇佣探测
+-(void)cancelManorHireScan; // 关闭“自动雇佣好友小鸡”时终止进行中的雇佣探测
+-(void)performMaintenance:(BOOL)force; // 定期整理：落盘日志、清理过大的临时缓存
 -(void)runManorBackgroundMonitor;
 -(void)signManorDaily;
 -(void)answerManorClassroomQuestion;

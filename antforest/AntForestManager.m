@@ -14589,7 +14589,7 @@ static BOOL oceanPlanLoggedThisRound = NO;
         
         if (self.isScanRunning) {
             if (self.lastScanStartTime > 0 && now - self.lastScanStartTime > kScanStallSeconds) {
-                [self recordStage:@"诊断 · 检测到前一轮扫描超时挂起（>30s），自动解除死锁并重置状态"];
+                [self recordStage:[NSString stringWithFormat:@"诊断 · 检测到前一轮扫描超时挂起（>%.0f 秒无进展），自动解除死锁并重置状态", kScanStallSeconds]];
                 self.isScanRunning = NO;
                 takeLookRunning = NO;
                 takeLookWaitingForFriend = NO;
