@@ -83,9 +83,9 @@ static void afStyleSegmented(UISegmentedControl *seg) {
 
         _baseGradient = [CAGradientLayer layer];
         _baseGradient.colors = @[
-            (id)afThemeCGColor(0xB9E4FF, 1.0),
-            (id)afThemeCGColor(0xDDF5F6, 1.0),
-            (id)afThemeCGColor(0xF1FBF4, 1.0),
+            (__bridge id)afThemeCGColor(0xB9E4FF, 1.0),
+            (__bridge id)afThemeCGColor(0xDDF5F6, 1.0),
+            (__bridge id)afThemeCGColor(0xF1FBF4, 1.0),
         ];
         _baseGradient.locations = @[@0.0, @0.48, @1.0];
         _baseGradient.startPoint = CGPointMake(0.12, 0.0);
@@ -101,7 +101,7 @@ static void afStyleSegmented(UISegmentedControl *seg) {
         for (UIColor *c in glowColors) {
             CAGradientLayer *g = [CAGradientLayer layer];
             g.type = kCAGradientLayerRadial;
-            g.colors = @[(id)c.CGColor, (id)[c colorWithAlphaComponent:0.0].CGColor];
+            g.colors = @[(__bridge id)c.CGColor, (__bridge id)[c colorWithAlphaComponent:0.0].CGColor];
             g.locations = @[@0.0, @1.0];
             g.startPoint = CGPointMake(0.5, 0.5);
             g.endPoint = CGPointMake(1.0, 0.5);
