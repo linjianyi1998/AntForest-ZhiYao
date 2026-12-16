@@ -27,6 +27,7 @@ test:
 	sh tests/check_bridge_scan.sh
 	sh tests/check_capture.sh
 	sh tests/check_changelog.sh
+	sh tests/check_settings_layout.sh
 
 $(TARGET): $(SOURCES)
 	@mkdir -p build

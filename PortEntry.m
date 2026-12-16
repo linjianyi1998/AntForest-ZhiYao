@@ -2529,7 +2529,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
                 @"【扫描更稳】每一轮找能量都刷新计时，45 秒无进展或单轮超过 4 分钟才判定卡住；同一活动页被反复打开时暂停该站自动任务 20 分钟。",
                 @"【日志写文件】日志写入沙盒 AntForestPort.log（4MB 滚动），每 10 分钟或收到内存警告时整理缓存。",
                 @"【自动识别桥接类】自动寻找并接管类名含 JsBridge 的 H5 桥接类，支付宝改名后仍可工作；接管继承方法时不再改父类实现。",
-                @"【抓包开关】功能设置最下方新增“抓包（记录 H5 请求）”与“查看抓包记录”，可复制已记录的请求与回包（最多 600 条）。"
+                @"【抓包开关】功能设置最下方新增“抓包（记录 H5 请求）”与“查看抓包记录”，可复制已记录的请求与回包（最多 600 条）。",
+                @"【设置页排版修复】修正合并后“定时收取设置”与“真爱树攒能量”卡片重叠、卡片之间露出半行文字的问题；现在按“静默期说明 → 收取节奏档位 → 风控保护冷却 → 能量优先静默期 → 真爱树攒能量 → 定时收取设置 → 步数模拟设置…”顺序完整排列。"
             ]
         },
         @{
@@ -2881,7 +2882,6 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [quietTipCard.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:14], [quietTipCard.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:16], [quietTipCard.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor constant:-16],
         [speedCard.topAnchor constraintEqualToAnchor:quietTipCard.bottomAnchor constant:12], [speedCard.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:16], [speedCard.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor constant:-16], [speedCard.heightAnchor constraintEqualToConstant:70],
         [riskCooldown.topAnchor constraintEqualToAnchor:speedCard.bottomAnchor constant:12], [riskCooldown.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:16], [riskCooldown.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor constant:-16], [riskCooldown.heightAnchor constraintEqualToConstant:70],
-        [schedule.topAnchor constraintEqualToAnchor:riskCooldown.bottomAnchor constant:12], [schedule.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:16], [schedule.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor constant:-16], [schedule.heightAnchor constraintEqualToConstant:70],
         [quietWindow.topAnchor constraintEqualToAnchor:riskCooldown.bottomAnchor constant:12], [quietWindow.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:16], [quietWindow.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor constant:-16], [quietWindow.heightAnchor constraintEqualToConstant:70],
         [loveTree.topAnchor constraintEqualToAnchor:quietWindow.bottomAnchor constant:12], [loveTree.leadingAnchor constraintEqualToAnchor:quietWindow.leadingAnchor], [loveTree.trailingAnchor constraintEqualToAnchor:quietWindow.trailingAnchor], [loveTree.heightAnchor constraintEqualToConstant:70],
         [schedule.topAnchor constraintEqualToAnchor:loveTree.bottomAnchor constant:12], [schedule.leadingAnchor constraintEqualToAnchor:quietWindow.leadingAnchor], [schedule.trailingAnchor constraintEqualToAnchor:quietWindow.trailingAnchor], [schedule.heightAnchor constraintEqualToConstant:70],
