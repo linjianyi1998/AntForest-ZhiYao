@@ -2972,7 +2972,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
                 @"【使用说明与手动操作】新增独立使用说明页与手动操作面板（立即收好友能量、收自己、浇水、庄园体检、新村、领奖励、1V1、海洋监控）。",
                 @"【自定义 Toast 与卡片转场】所有操作反馈改用统一风格的深绿毛玻璃 Toast；子页面跳转统一加入卡片式淡入转场动画。",
                 @"【修复启动闪退】修复悬浮绿叶独立窗口在创建并显示时被系统窗口通知递归触发、重复创建窗口导致支付宝启动闪退的问题；自身悬浮窗的通知不再触发重建。",
-                @"【修复悬浮绿叶不显示】修复启动过早时悬浮窗口未挂到当前窗口场景（UIWindowScene）导致窗口永远不显示的问题：等场景就绪后再创建悬浮窗，并增加多次重试与场景变化重挂。"
+                @"【修复悬浮绿叶不显示】修复启动过早时悬浮窗口未挂到当前窗口场景（UIWindowScene）导致窗口永远不显示的问题：等场景就绪后再创建悬浮窗，并增加多次重试与场景变化重挂。",
+                @"【悬浮绿叶恢复显示】参考原版仓库做法：绿叶按钮改为直接挂到支付宝当前主窗口（不再新建独立悬浮窗口），随页面切换常驻且不受窗口场景与层级影响；拖动吸附、双击隐藏、长按开关常驻后台等交互全部保留。"
             ]
         },
         @{
@@ -5602,78 +5603,9 @@ static void handleButtonPan(id controller, SEL _cmd, UIPanGestureRecognizer *ges
     if (gesture.state == UIGestureRecognizerStateEnded || gesture.state == UIGestureRecognizerStateCancelled) dockButton(button);
 }
 
-static UIWindow *sLeafWindow = nil;
 static UIButton *sLeafRestoreDot = nil;
 static BOOL sLeafHiddenByGesture = NO;
 static NSTimeInterval sLeafLongPressSuppressTapUntil = 0;
-
-@interface AFLeafHostView : UIView
-@end
-@implementation AFLeafHostView
-@end
-
-@interface AFLeafHostController : UIViewController
-@end
-@implementation AFLeafHostController
-- (void)loadView {
-    self.view = [[AFLeafHostView alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    self.view.backgroundColor = UIColor.clearColor;
-}
-@end
-
-@interface AFLeafWindow : UIWindow
-@end
-@implementation AFLeafWindow
-- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    UIView *v = [super hitTest:point withEvent:event];
-    if (v == self || v == self.rootViewController.view) return nil;
-    return v;
-}
-@end
-
-static UIWindowScene *afLeafActiveWindowScene(void) {
-    UIWindowScene *fallback = nil;
-    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-        if (![scene isKindOfClass:UIWindowScene.class]) continue;
-        UIWindowScene *ws = (UIWindowScene *)scene;
-        if (ws.activationState == UISceneActivationStateForegroundActive) return ws;
-        // 优先保留前台非活跃场景（启动瞬间常见），其次是任意已连接场景
-        if (!fallback || ws.activationState == UISceneActivationStateForegroundInactive) fallback = ws;
-    }
-    return fallback;
-}
-
-static UIWindow *ensureLeafWindow(void) {
-    static BOOL sCreatingLeafWindow = NO;
-    UIWindowScene *scene = afLeafActiveWindowScene();
-    if (sLeafWindow) {
-        // 修复：早期在窗口场景还没准备好时用 initWithFrame: 建的 UIWindow 没挂到任何场景，永远不会显示。
-        // 一旦能拿到真实场景，就把这种“孤儿窗口”丢弃重建（按钮会重新创建，位置从 NSUserDefaults 恢复）。
-        if (scene && sLeafWindow.windowScene == nil) {
-            sLeafWindow.hidden = YES;
-            sLeafWindow = nil;
-        } else {
-            if (sLeafWindow.hidden) sLeafWindow.hidden = NO;
-            return sLeafWindow;
-        }
-    }
-    // 创建悬浮窗时 hidden=NO 会同步发出 UIWindowDidBecomeVisible/Key 通知，通知回调又会调用本函数；
-    // 必须先把 sLeafWindow 登记好（且加创建中保护），否则会无限递归创建窗口导致启动闪退。
-    if (sCreatingLeafWindow) return nil;
-    // iOS 13+ 场景化应用：没有 UIWindowScene 时先不创建（未挂场景的窗口不会显示），
-    // 交给 UIWindowDidBecomeKey / UIApplicationDidBecomeActive 通知和后续重试再建。
-    if (!scene) return nil;
-    sCreatingLeafWindow = YES;
-    AFLeafWindow *win = [[AFLeafWindow alloc] initWithWindowScene:scene];
-    win.frame = UIScreen.mainScreen.bounds;
-    win.backgroundColor = UIColor.clearColor;
-    win.windowLevel = UIWindowLevelAlert + 5;
-    win.rootViewController = [[AFLeafHostController alloc] init];
-    sLeafWindow = win;
-    if (win.hidden) win.hidden = NO;
-    sCreatingLeafWindow = NO;
-    return sLeafWindow;
-}
 
 static void attachLeafPan(UIButton *button, UIView *parentView) {
     if (!button || !parentView) return;
@@ -6143,10 +6075,26 @@ static void keepAliveInstall(void) {
     dispatch_async(dispatch_get_main_queue(), ^{ keepAliveRefreshBadge(); });
 }
 
+static UIWindow *leafTargetWindow(void) {
+    UIApplication *app = UIApplication.sharedApplication;
+    UIWindow *keyWin = app.keyWindow;
+    if (keyWin && !keyWin.hidden && keyWin.bounds.size.width > 100 && keyWin.rootViewController) {
+        return keyWin;
+    }
+    for (UIWindow *win in app.windows) {
+        if (!win.hidden && win.rootViewController && win.bounds.size.width > 100 && win.bounds.size.height > 100) {
+            return win;
+        }
+    }
+    return keyWin ?: app.windows.firstObject;
+}
+
+// 参考原版仓库做法：绿叶按钮直接挂到支付宝当前主窗口（不新建独立 UIWindow），
+// 这样在页面切换时常驻、也不受 UIWindowScene / 窗口层级影响，保证一定能显示。
 static UIButton *createLeafButtonInView(UIView *parentView, BOOL reveal) {
-    UIWindow *leafWin = ensureLeafWindow();
-    UIView *host = leafWin.rootViewController.view;
-    if (!host) return nil;
+    if (!parentView) return nil;
+    UIView *dup = [parentView viewWithTag:AntForestButtonTag];
+    if ([dup isKindOfClass:UIButton.class]) return (UIButton *)dup;
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     button.tag = AntForestButtonTag;
     button.tintColor = UIColor.whiteColor;
@@ -6155,13 +6103,13 @@ static UIButton *createLeafButtonInView(UIView *parentView, BOOL reveal) {
     button.layer.shadowColor = UIColor.blackColor.CGColor;
     button.layer.shadowOpacity = 0.2;
     button.layer.shadowRadius = 8;
-    CGFloat width = host.bounds.size.width > 100 ? host.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
-    CGFloat height = host.bounds.size.height > 100 ? host.bounds.size.height : UIScreen.mainScreen.bounds.size.height;
+    CGFloat width = parentView.bounds.size.width > 100 ? parentView.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
+    CGFloat height = parentView.bounds.size.height > 100 ? parentView.bounds.size.height : UIScreen.mainScreen.bounds.size.height;
     button.frame = CGRectMake(width - 64, 160, 48, 48);
     button.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleBottomMargin;
     UIImage *image = [UIImage systemImageNamed:@"leaf.fill"];
     [button setImage:image forState:UIControlStateNormal];
-    [host addSubview:button];
+    [parentView addSubview:button];
     CGFloat savedX = [[NSUserDefaults standardUserDefaults] floatForKey:AntForestButtonXKey];
     CGFloat savedY = [[NSUserDefaults standardUserDefaults] floatForKey:AntForestButtonYKey];
     if (savedX > 0 && savedY > 0) {
@@ -6170,9 +6118,9 @@ static UIButton *createLeafButtonInView(UIView *parentView, BOOL reveal) {
         CGFloat y = MIN(MAX(savedY * height, 70.0), height - 70.0);
         button.center = CGPointMake(x, y);
     }
-    attachLeafPan(button, host);
-    attachLeafLongPress(button, host);
-    attachLeafTapGestures(button, host);
+    attachLeafPan(button, parentView);
+    attachLeafLongPress(button, parentView);
+    attachLeafTapGestures(button, parentView);
     keepAliveRefreshBadge();
     if (sLeafHiddenByGesture) button.hidden = YES;
     if (reveal) {
@@ -6189,32 +6137,47 @@ static void ensureLeafOnActiveWindow(BOOL reveal) {
         dispatch_async(dispatch_get_main_queue(), ^{ ensureLeafOnActiveWindow(reveal); });
         return;
     }
-    UIWindow *leafWin = ensureLeafWindow();
-    if (!leafWin || !leafWin.rootViewController.view) return;
-    UIView *host = leafWin.rootViewController.view;
+    UIWindow *targetWindow = leafTargetWindow();
+    if (!targetWindow) return;
+    NSMutableArray<UIButton *> *found = [NSMutableArray array];
     for (UIWindow *win in UIApplication.sharedApplication.windows) {
-        if (win == leafWin) continue;
-        UIView *stray = [win viewWithTag:AntForestButtonTag];
-        if ([stray isKindOfClass:UIButton.class] && stray.tag == AntForestButtonTag) [stray removeFromSuperview];
+        UIView *v = [win viewWithTag:AntForestButtonTag];
+        if ([v isKindOfClass:UIButton.class]) [found addObject:(UIButton *)v];
     }
-    UIButton *button = nil;
-    for (UIView *sub in host.subviews) {
-        if (sub.tag == AntForestButtonTag && [sub isKindOfClass:UIButton.class]) { button = (UIButton *)sub; break; }
-    }
-    if (!button) {
-        button = createLeafButtonInView(host, NO);
-    }
-    if (button) {
-        leafWin.hidden = NO;
-        if (reveal && !sLeafHiddenByGesture) {
-            expandButton(button);
-            scheduleButtonCollapse(button);
+    if (found.count > 0) {
+        UIButton *keep = found.firstObject;
+        for (NSUInteger i = 1; i < found.count; i++) {
+            if (found[i] != keep) [found[i] removeFromSuperview];
         }
+        if (keep.superview != targetWindow) {
+            [keep removeFromSuperview];
+            [targetWindow addSubview:keep];
+            CGFloat savedX = [[NSUserDefaults standardUserDefaults] floatForKey:AntForestButtonXKey];
+            CGFloat savedY = [[NSUserDefaults standardUserDefaults] floatForKey:AntForestButtonYKey];
+            if (savedX > 0 && savedY > 0) {
+                BOOL leftSide = [[NSUserDefaults standardUserDefaults] objectForKey:AntForestButtonSideKey] ? [[NSUserDefaults standardUserDefaults] boolForKey:AntForestButtonSideKey] : (savedX <= 0.5);
+                keep.center = CGPointMake(leftSide ? 24.0 : targetWindow.bounds.size.width - 24.0,
+                                          MIN(MAX(savedY * targetWindow.bounds.size.height, 70.0), targetWindow.bounds.size.height - 70.0));
+            } else {
+                keep.frame = CGRectMake(targetWindow.bounds.size.width - 64, targetWindow.safeAreaInsets.top + 160, 48, 48);
+            }
+            attachLeafPan(keep, targetWindow);
+            attachLeafLongPress(keep, targetWindow);
+            attachLeafTapGestures(keep, targetWindow);
+            keepAliveRefreshBadge();
+        }
+        if (sLeafHiddenByGesture) keep.hidden = YES;
+        if (reveal) {
+            expandButton(keep);
+            scheduleButtonCollapse(keep);
+        }
+        return;
     }
+    createLeafButtonInView(targetWindow, reveal);
 }
 
 static void scheduleLeafBootstrap(void) {
-    static const double delays[] = {0.3, 0.8, 1.5, 2.5, 4.0, 6.0, 9.0};
+    static const double delays[] = {0.4, 1.2, 2.5, 5.0, 8.0};
     for (size_t i = 0; i < sizeof(delays) / sizeof(delays[0]); i++) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delays[i] * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             ensureLeafOnActiveWindow(NO);
@@ -6230,9 +6193,7 @@ static void installEarlyLeafHooks(void) {
         UIApplicationDidBecomeActiveNotification
     ];
     for (NSNotificationName name in names) {
-        [[NSNotificationCenter defaultCenter] addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            // 自己创建的悬浮窗显示/成为 Key 通知直接忽略，避免在通知回调里再次进入创建流程
-            if (sLeafWindow && note.object == sLeafWindow) return;
+        [[NSNotificationCenter defaultCenter] addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
             ensureLeafOnActiveWindow(NO);
         }];
     }
@@ -6241,13 +6202,41 @@ static void installEarlyLeafHooks(void) {
 
 static void addLogButton(UIViewController *controller, BOOL reveal) {
     if (!controller.view) return;
+
+    UIWindow *window = controller.view.window;
+    if (!window) window = UIApplication.sharedApplication.keyWindow;
+    if (!window && UIApplication.sharedApplication.windows.count > 0) {
+        window = UIApplication.sharedApplication.windows.firstObject;
+    }
+
+    // 全局防重：保证全局有且仅有一个绿叶按钮
+    UIButton *existingButton = nil;
+    if (window) {
+        UIView *v = [window viewWithTag:AntForestButtonTag];
+        if ([v isKindOfClass:UIButton.class]) existingButton = (UIButton *)v;
+    }
+    if (!existingButton && controller.view) {
+        UIView *v = [controller.view viewWithTag:AntForestButtonTag];
+        if ([v isKindOfClass:UIButton.class]) existingButton = (UIButton *)v;
+    }
+
+    if (existingButton) {
+        if (reveal) {
+            expandButton(existingButton);
+            scheduleButtonCollapse(existingButton);
+        }
+        return;
+    }
+
     NSString *clsName = NSStringFromClass(controller.class);
     if (![controller isKindOfClass:NSClassFromString(@"H5WebViewController")] &&
         ![clsName containsString:@"Launcher"] &&
         ![clsName isEqualToString:@"DTViewController"]) {
         return;
     }
-    ensureLeafOnActiveWindow(reveal);
+
+    UIView *parentView = window ?: controller.view;
+    createLeafButtonInView(parentView, reveal);
 }
 
 #pragma mark - 使用说明 / 手动操作 / 庄园设置 / 复活设置 / 真后台状态
