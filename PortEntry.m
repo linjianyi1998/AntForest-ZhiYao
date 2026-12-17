@@ -3371,7 +3371,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UIButton *logLimitRow = [self settingsButtonWithTitle:@"日志保留上限" detail:[NSString stringWithFormat:@"当前保留 %ld 条运行日志（可选 100–1000 条）", (long)mgrS.logRetentionLimit] icon:@"list.bullet" action:@selector(showLogRetentionPicker)];
     self.logLimitRowButton = logLimitRow;
     
-    [contentView addSubview:quietTipCard]; [contentView addSubview:speedCard]; [contentView addSubview:riskCooldown]; [contentView addSubview:quietWindow]; [contentView addSubview:loveTree]; [contentView addSubview:schedule]; [contentView addSubview:step]; [contentView addSubview:water]; [contentView addSubview:rainGrant]; [contentView addSubview:revive]; [contentView addSubview:earn]; [contentView addSubview:ocean]; [contentView addSubview:oceanTasks]; [contentView addSubview:reward]; [contentView addSubview:aiFish]; [contentView addSubview:dodoTasks]; [contentView addSubview:farmTasks]; [contentView addSubview:goldenBean]; [contentView addSubview:manorTasks]; [contentView addSubview:manorHire]; [contentView addSubview:antVillage]; [contentView addSubview:villageStallHours]; [contentView addSubview:villageKick]; [contentView addSubview:patrolNew]; [contentView addSubview:ecoLife]; [contentView addSubview:captureRow]; [contentView addSubview:captureLogRow] [contentView addSubview:dailyTaskRow]; [contentView addSubview:nightRow]; [contentView addSubview:shutdownRow]; [contentView addSubview:manorSettingsRow]; [contentView addSubview:reviveSettingsRow]; [contentView addSubview:keepAliveRow]; [contentView addSubview:helpRow]; [contentView addSubview:manualRow]; [contentView addSubview:exportRiskRow]; [contentView addSubview:clearCacheRow]; [contentView addSubview:logLimitRow];
+    [contentView addSubview:quietTipCard]; [contentView addSubview:speedCard]; [contentView addSubview:riskCooldown]; [contentView addSubview:quietWindow]; [contentView addSubview:loveTree]; [contentView addSubview:schedule]; [contentView addSubview:step]; [contentView addSubview:water]; [contentView addSubview:rainGrant]; [contentView addSubview:revive]; [contentView addSubview:earn]; [contentView addSubview:ocean]; [contentView addSubview:oceanTasks]; [contentView addSubview:reward]; [contentView addSubview:aiFish]; [contentView addSubview:dodoTasks]; [contentView addSubview:farmTasks]; [contentView addSubview:goldenBean]; [contentView addSubview:manorTasks]; [contentView addSubview:manorHire]; [contentView addSubview:antVillage]; [contentView addSubview:villageStallHours]; [contentView addSubview:villageKick]; [contentView addSubview:patrolNew]; [contentView addSubview:ecoLife]; [contentView addSubview:captureRow]; [contentView addSubview:captureLogRow]; [contentView addSubview:dailyTaskRow]; [contentView addSubview:nightRow]; [contentView addSubview:shutdownRow]; [contentView addSubview:manorSettingsRow]; [contentView addSubview:reviveSettingsRow]; [contentView addSubview:keepAliveRow]; [contentView addSubview:helpRow]; [contentView addSubview:manualRow]; [contentView addSubview:exportRiskRow]; [contentView addSubview:clearCacheRow]; [contentView addSubview:logLimitRow];
     [NSLayoutConstraint activateConstraints:@[
         [contentView.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor],
         [contentView.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor],
@@ -5603,6 +5603,7 @@ static void handleButtonPan(id controller, SEL _cmd, UIPanGestureRecognizer *ges
 static UIWindow *sLeafWindow = nil;
 static UIButton *sLeafRestoreDot = nil;
 static BOOL sLeafHiddenByGesture = NO;
+static NSTimeInterval sLeafLongPressSuppressTapUntil = 0;
 
 @interface AFLeafHostView : UIView
 @end
@@ -5768,7 +5769,7 @@ static NSUInteger sKeepAliveHeartbeatCount = 0;
 static NSUInteger sKeepAliveRebuildCount = 0;
 static BOOL sKeepAliveRequested = NO;
 static BOOL sKeepAliveMonitorStarted = NO;
-static NSTimeInterval sLeafLongPressSuppressTapUntil = 0;
+static BOOL sKeepAliveSessionActive = NO;
 static NSMutableArray<NSString *> *sKeepAliveEvents = nil;
 static id sKeepAliveAudioDelegate = nil;
 
@@ -5841,7 +5842,7 @@ static void keepAlivePlayCurrentSegment(void) {
         NSError *error = nil;
         AVAudioSession *session = [AVAudioSession sharedInstance];
         [session setCategory:AVAudioSessionCategoryPlayback withOptions:AVAudioSessionCategoryOptionMixWithOthers error:&error];
-        [session setActive:YES error:&error];
+        sKeepAliveSessionActive = [session setActive:YES error:&error];
         if (!sKeepAliveAudioDelegate) sKeepAliveAudioDelegate = [[AFKeepAliveAudioDelegate alloc] init];
         NSString *path = keepAliveWavPathForIndex(sKeepAliveWavIndex);
         AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:path] error:&error];
@@ -5870,6 +5871,7 @@ static void keepAliveAudioStart(void) {
 static void keepAliveAudioStop(void) {
     [sKeepAlivePlayer stop];
     sKeepAlivePlayer = nil;
+    sKeepAliveSessionActive = NO;
 }
 
 static void keepAliveRefreshBadge(void) {
@@ -5914,7 +5916,7 @@ static NSString *keepAliveStatusReport(void) {
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
     AVAudioSession *session = [AVAudioSession sharedInstance];
-    NSString *sessionDesc = [NSString stringWithFormat:@"%@ / %@", session.category ?: @"未知", session.isActive ? @"激活" : @"未激活"];
+    NSString *sessionDesc = [NSString stringWithFormat:@"%@ / %@", session.category ?: @"未知", sKeepAliveSessionActive ? @"激活" : @"未激活"];
     NSString *playerDesc = (sKeepAlivePlayer.isPlaying)
         ? [NSString stringWithFormat:@"播放中（第 %ld/3 段，重建 %lu 次）", (long)(sKeepAliveWavIndex + 1), (unsigned long)sKeepAliveRebuildCount]
         : @"未在播（后台会被挂起，只有前台生效）";
@@ -6827,7 +6829,7 @@ static void addLogButton(UIViewController *controller, BOOL reveal) {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-- (UIView *)cardWithTitle:(NSString *)title detail:(NSString *)detail switchControl:(UISwitch **)switchOut action:(SEL)action {
+- (UIView *)cardWithTitle:(NSString *)title detail:(NSString *)detail switchControl:(UISwitch * __strong *)switchOut action:(SEL)action {
     UIView *card = [[UIView alloc] init];
     afGlassCard(card, 18);
     card.translatesAutoresizingMaskIntoConstraints = NO;

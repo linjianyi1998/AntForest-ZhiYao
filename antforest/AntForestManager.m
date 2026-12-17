@@ -18585,12 +18585,12 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
     if (!uid.length) return;
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     @try {
-        if (_friendsName.count) {
-            NSData *data = [NSKeyedArchiver archivedDataWithRootObject:_friendsName requiringSecureCoding:NO error:nil];
+        if (self.friendsName.count) {
+            NSData *data = [NSKeyedArchiver archivedDataWithRootObject:self.friendsName requiringSecureCoding:NO error:nil];
             if (data) [d setObject:data forKey:[NSString stringWithFormat:@"friendsName_%@", uid]];
         }
-        if (_friendsRank.count) {
-            NSData *rankData = [NSKeyedArchiver archivedDataWithRootObject:_friendsRank requiringSecureCoding:NO error:nil];
+        if (self.friendsRank.count) {
+            NSData *rankData = [NSKeyedArchiver archivedDataWithRootObject:self.friendsRank requiringSecureCoding:NO error:nil];
             if (rankData) [d setObject:rankData forKey:[NSString stringWithFormat:@"cachedFriendsRank_%@", uid]];
         }
         NSDictionary *bubblesSnap = nil;
