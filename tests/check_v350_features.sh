@@ -38,8 +38,10 @@ grep -Fq 'onQuickTileLongPress:' "$entry"
 grep -Fq '全局自动化总开关' "$entry"
 grep -Fq 'toggleGlobalAutomation' "$entry"
 grep -Fq 'onQuickSwitchChanged:' "$entry"
-grep -Fq 'buildBottomQuickBar' "$entry"
-grep -Fq 'bottomSwitches' "$entry"
+if grep -Fq 'buildBottomQuickBar' "$entry" || grep -Fq 'bottomBar' "$entry"; then
+    echo "FAIL: duplicate bottom quick bar still present" >&2
+    exit 1
+fi
 
 echo "[4/8] Checking settings drag reorder, auto scroll, tip and long-press explanation..."
 grep -Fq 'setupSettingsCardInteractions' "$entry"

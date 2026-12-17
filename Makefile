@@ -33,6 +33,7 @@ test:
 	sh tests/check_theme_ui.sh
 	sh tests/check_manor_feed_sign_dedupe.sh
 	sh tests/check_v350_features.sh
+	sh tests/check_settings_visible.sh
 	sh tests/check_leaf_attach_window.sh
 
 $(TARGET): $(SOURCES)

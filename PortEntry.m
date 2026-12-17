@@ -322,10 +322,15 @@ static void afThemeApply(UIViewController *vc) {
         if (![bg isKindOfClass:[AFThemeBackgroundView class]]) {
             bg = [[AFThemeBackgroundView alloc] initWithFrame:root.bounds];
             bg.tag = 0xAF7E01;
-            bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            bg.translatesAutoresizingMaskIntoConstraints = NO;
             [root insertSubview:bg atIndex:0];
+            [NSLayoutConstraint activateConstraints:@[
+                [bg.topAnchor constraintEqualToAnchor:root.topAnchor],
+                [bg.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
+                [bg.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
+                [bg.bottomAnchor constraintEqualToAnchor:root.bottomAnchor],
+            ]];
         }
-        bg.frame = root.bounds;
     }
     if (@available(iOS 13.0, *)) {
         UINavigationController *nav = vc.navigationController;
@@ -1513,7 +1518,6 @@ static void installEarnEnergyCollector(id controller) {
 @property (nonatomic, strong) NSArray<NSArray *> *filteredEntries; // @[ @(seq), rawString ]
 @property (nonatomic, strong) UIButton *globalPowerButton;
 @property (nonatomic, strong) NSArray<UISwitch *> *quickSwitches;
-@property (nonatomic, strong) NSArray<UISwitch *> *bottomSwitches;
 @property (nonatomic, strong) NSMutableArray<UIButton *> *shutdownTimeButtons;
 @property (nonatomic, strong) UIButton *returnTopButton;
 @property (nonatomic, assign) NSInteger unreadCount;
@@ -2973,7 +2977,9 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
                 @"【自定义 Toast 与卡片转场】所有操作反馈改用统一风格的深绿毛玻璃 Toast；子页面跳转统一加入卡片式淡入转场动画。",
                 @"【修复启动闪退】修复悬浮绿叶独立窗口在创建并显示时被系统窗口通知递归触发、重复创建窗口导致支付宝启动闪退的问题；自身悬浮窗的通知不再触发重建。",
                 @"【修复悬浮绿叶不显示】修复启动过早时悬浮窗口未挂到当前窗口场景（UIWindowScene）导致窗口永远不显示的问题：等场景就绪后再创建悬浮窗，并增加多次重试与场景变化重挂。",
-                @"【悬浮绿叶恢复显示】参考原版仓库做法：绿叶按钮改为直接挂到支付宝当前主窗口（不再新建独立悬浮窗口），随页面切换常驻且不受窗口场景与层级影响；拖动吸附、双击隐藏、长按开关常驻后台等交互全部保留。"
+                @"【悬浮绿叶恢复显示】参考原版仓库做法：绿叶按钮改为直接挂到支付宝当前主窗口（不再新建独立悬浮窗口），随页面切换常驻且不受窗口场景与层级影响；拖动吸附、双击隐藏、长按开关常驻后台等交互全部保留。",
+                @"【修复设置页空白】补齐“日常任务总闸 / 夜间降频 / 定时关闭全局自动化”三个开关未加入行视图导致的约束异常，为新增设置行补上固定高度；设置页滚动容器与主题背景改用 Auto Layout 约束铺满，点设置不再只看到导航栏。",
+                @"【去掉重复的底部快捷开关】功能面板顶部已有四列快捷开关，移除底部重复的“收能量 / 任务总闸 / 定时关闭 / 后台循环”开关条，日志列表直接延伸到底部安全区。"
             ]
         },
         @{
@@ -3184,6 +3190,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UIScrollView *scrollView = [[UIScrollView alloc] initWithFrame:self.view.bounds];
     scrollView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     scrollView.alwaysBounceVertical = YES;
+    scrollView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:scrollView];
     self.settingsScrollView = scrollView;
     
@@ -3358,12 +3365,12 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     AntForestManager *mgrS = AntForestManager.sharedInstance;
     UIButton *dailyTaskRow = [self settingsButtonWithTitle:@"日常任务总闸（12 项）" detail:@"关着时 12 项日常任务一律不发请求；与全局自动化、静默时段是“与”的关系" icon:@"switch.2" action:@selector(handleTopTipTapped) showChevron:NO];
     self.dailyTasksRowButton = dailyTaskRow;
-    UISwitch *dailyTaskSwitch = [[UISwitch alloc] init]; dailyTaskSwitch.on = mgrS.enableDailyTasks; dailyTaskSwitch.translatesAutoresizingMaskIntoConstraints = NO; [dailyTaskSwitch addTarget:self action:@selector(toggleDailyTasks:) forControlEvents:UIControlEventValueChanged]; self.dailyTasksSwitch = dailyTaskSwitch;
+    UISwitch *dailyTaskSwitch = [[UISwitch alloc] init]; dailyTaskSwitch.on = mgrS.enableDailyTasks; dailyTaskSwitch.translatesAutoresizingMaskIntoConstraints = NO; [dailyTaskSwitch addTarget:self action:@selector(toggleDailyTasks:) forControlEvents:UIControlEventValueChanged]; [dailyTaskRow addSubview:dailyTaskSwitch]; self.dailyTasksSwitch = dailyTaskSwitch;
     UIButton *nightRow = [self settingsButtonWithTitle:@"夜间降频（00:35–06:50）" detail:@"降低庄园巡检（45 分钟）与森林扫描（30 分钟）频率；定时与蹲点抢收、收自己不受影响" icon:@"moon.stars.fill" action:nil showChevron:NO];
-    UISwitch *nightSwitch = [[UISwitch alloc] init]; nightSwitch.on = mgrS.enableLateNightThrottle; nightSwitch.translatesAutoresizingMaskIntoConstraints = NO; [nightSwitch addTarget:self action:@selector(toggleLateNightThrottle:) forControlEvents:UIControlEventValueChanged]; self.lateNightSwitch = nightSwitch;
+    UISwitch *nightSwitch = [[UISwitch alloc] init]; nightSwitch.on = mgrS.enableLateNightThrottle; nightSwitch.translatesAutoresizingMaskIntoConstraints = NO; [nightSwitch addTarget:self action:@selector(toggleLateNightThrottle:) forControlEvents:UIControlEventValueChanged]; [nightRow addSubview:nightSwitch]; self.lateNightSwitch = nightSwitch;
     UIButton *shutdownRow = [self settingsButtonWithTitle:@"定时关闭全局自动化" detail:[mgrS scheduledGlobalShutdownStatusText] icon:@"power" action:@selector(showScheduledShutdownTimePicker) showChevron:NO];
     self.shutdownRowButton = shutdownRow;
-    UISwitch *shutdownSwitch = [[UISwitch alloc] init]; shutdownSwitch.on = mgrS.enableScheduledGlobalShutdown; shutdownSwitch.translatesAutoresizingMaskIntoConstraints = NO; [shutdownSwitch addTarget:self action:@selector(toggleScheduledGlobalShutdown:) forControlEvents:UIControlEventValueChanged]; self.shutdownSwitch = shutdownSwitch;
+    UISwitch *shutdownSwitch = [[UISwitch alloc] init]; shutdownSwitch.on = mgrS.enableScheduledGlobalShutdown; shutdownSwitch.translatesAutoresizingMaskIntoConstraints = NO; [shutdownSwitch addTarget:self action:@selector(toggleScheduledGlobalShutdown:) forControlEvents:UIControlEventValueChanged]; [shutdownRow addSubview:shutdownSwitch]; self.shutdownSwitch = shutdownSwitch;
     UIButton *manorSettingsRow = [self settingsButtonWithTitle:@"蚂蚁庄园设置" detail:@"雇佣数量（1–2 只）· 雇佣模式 · 最低饲料存量门槛 · 好友名单顺序与回退" icon:@"gearshape.2.fill" action:@selector(showManorSettings)];
     UIButton *reviveSettingsRow = [self settingsButtonWithTitle:@"自动复活设置" detail:@"复活生效时段与每日上限（默认 06:00–23:59，每日最多 6 位）" icon:@"heart.text.square.fill" action:@selector(showReviveSettings)];
     UIButton *keepAliveRow = [self settingsButtonWithTitle:@"常驻后台与真后台状态" detail:@"UIBackgroundModes / 音频会话 / 播放器 / 后台心跳自检，设置定时关闭真后台" icon:@"waveform.path.ecg" action:@selector(showKeepAliveCenter)];
@@ -3381,6 +3388,10 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [contentView.trailingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor],
         [contentView.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor],
         [contentView.widthAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.widthAnchor],
+        [scrollView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [scrollView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
         
         [quietTipCard.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:14], [quietTipCard.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:16], [quietTipCard.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor constant:-16],
         [speedCard.topAnchor constraintEqualToAnchor:quietTipCard.bottomAnchor constant:12], [speedCard.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:16], [speedCard.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor constant:-16], [speedCard.heightAnchor constraintEqualToConstant:70],
@@ -3409,17 +3420,17 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [ecoLife.topAnchor constraintEqualToAnchor:patrolNew.bottomAnchor constant:12], [ecoLife.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [ecoLife.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [ecoLife.heightAnchor constraintEqualToConstant:70],
         [captureRow.topAnchor constraintEqualToAnchor:ecoLife.bottomAnchor constant:12], [captureRow.leadingAnchor constraintEqualToAnchor:ecoLife.leadingAnchor], [captureRow.trailingAnchor constraintEqualToAnchor:ecoLife.trailingAnchor], [captureRow.heightAnchor constraintEqualToConstant:70],
         [captureLogRow.topAnchor constraintEqualToAnchor:captureRow.bottomAnchor constant:12], [captureLogRow.leadingAnchor constraintEqualToAnchor:ecoLife.leadingAnchor], [captureLogRow.trailingAnchor constraintEqualToAnchor:ecoLife.trailingAnchor], [captureLogRow.heightAnchor constraintEqualToConstant:64],
-        [dailyTaskRow.topAnchor constraintEqualToAnchor:captureLogRow.bottomAnchor constant:12], [dailyTaskRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [dailyTaskRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
-        [nightRow.topAnchor constraintEqualToAnchor:dailyTaskRow.bottomAnchor constant:12], [nightRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [nightRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
-        [shutdownRow.topAnchor constraintEqualToAnchor:nightRow.bottomAnchor constant:12], [shutdownRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [shutdownRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
-        [manorSettingsRow.topAnchor constraintEqualToAnchor:shutdownRow.bottomAnchor constant:12], [manorSettingsRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [manorSettingsRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
-        [reviveSettingsRow.topAnchor constraintEqualToAnchor:manorSettingsRow.bottomAnchor constant:12], [reviveSettingsRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [reviveSettingsRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
-        [keepAliveRow.topAnchor constraintEqualToAnchor:reviveSettingsRow.bottomAnchor constant:12], [keepAliveRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [keepAliveRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
-        [helpRow.topAnchor constraintEqualToAnchor:keepAliveRow.bottomAnchor constant:12], [helpRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [helpRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
-        [manualRow.topAnchor constraintEqualToAnchor:helpRow.bottomAnchor constant:12], [manualRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [manualRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
-        [exportRiskRow.topAnchor constraintEqualToAnchor:manualRow.bottomAnchor constant:12], [exportRiskRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [exportRiskRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
-        [clearCacheRow.topAnchor constraintEqualToAnchor:exportRiskRow.bottomAnchor constant:12], [clearCacheRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [clearCacheRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
-        [logLimitRow.topAnchor constraintEqualToAnchor:clearCacheRow.bottomAnchor constant:12], [logLimitRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [logLimitRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
+        [dailyTaskRow.topAnchor constraintEqualToAnchor:captureLogRow.bottomAnchor constant:12], [dailyTaskRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [dailyTaskRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [dailyTaskRow.heightAnchor constraintEqualToConstant:70],
+        [nightRow.topAnchor constraintEqualToAnchor:dailyTaskRow.bottomAnchor constant:12], [nightRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [nightRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [nightRow.heightAnchor constraintEqualToConstant:70],
+        [shutdownRow.topAnchor constraintEqualToAnchor:nightRow.bottomAnchor constant:12], [shutdownRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [shutdownRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [shutdownRow.heightAnchor constraintEqualToConstant:70],
+        [manorSettingsRow.topAnchor constraintEqualToAnchor:shutdownRow.bottomAnchor constant:12], [manorSettingsRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [manorSettingsRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [manorSettingsRow.heightAnchor constraintEqualToConstant:70],
+        [reviveSettingsRow.topAnchor constraintEqualToAnchor:manorSettingsRow.bottomAnchor constant:12], [reviveSettingsRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [reviveSettingsRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [reviveSettingsRow.heightAnchor constraintEqualToConstant:70],
+        [keepAliveRow.topAnchor constraintEqualToAnchor:reviveSettingsRow.bottomAnchor constant:12], [keepAliveRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [keepAliveRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [keepAliveRow.heightAnchor constraintEqualToConstant:70],
+        [helpRow.topAnchor constraintEqualToAnchor:keepAliveRow.bottomAnchor constant:12], [helpRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [helpRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [helpRow.heightAnchor constraintEqualToConstant:70],
+        [manualRow.topAnchor constraintEqualToAnchor:helpRow.bottomAnchor constant:12], [manualRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [manualRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [manualRow.heightAnchor constraintEqualToConstant:70],
+        [exportRiskRow.topAnchor constraintEqualToAnchor:manualRow.bottomAnchor constant:12], [exportRiskRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [exportRiskRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [exportRiskRow.heightAnchor constraintEqualToConstant:70],
+        [clearCacheRow.topAnchor constraintEqualToAnchor:exportRiskRow.bottomAnchor constant:12], [clearCacheRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [clearCacheRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [clearCacheRow.heightAnchor constraintEqualToConstant:70],
+        [logLimitRow.topAnchor constraintEqualToAnchor:clearCacheRow.bottomAnchor constant:12], [logLimitRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [logLimitRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [logLimitRow.heightAnchor constraintEqualToConstant:70],
         [logLimitRow.bottomAnchor constraintEqualToAnchor:contentView.bottomAnchor constant:-24],
         [dailyTaskSwitch.trailingAnchor constraintEqualToAnchor:dailyTaskRow.trailingAnchor constant:-18], [dailyTaskSwitch.centerYAnchor constraintEqualToAnchor:dailyTaskRow.centerYAnchor],
         [nightSwitch.trailingAnchor constraintEqualToAnchor:nightRow.trailingAnchor constant:-18], [nightSwitch.centerYAnchor constraintEqualToAnchor:nightRow.centerYAnchor],
@@ -4457,8 +4468,6 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     [returnTop addTarget:self action:@selector(returnToLatestLogs) forControlEvents:UIControlEventTouchUpInside];
     self.returnTopButton = returnTop;
     [self.view addSubview:returnTop];
-    UIView *bottomBar = [self buildBottomQuickBar];
-    [self.view addSubview:bottomBar];
 
     [NSLayoutConstraint activateConstraints:@[
         [grabber.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:8],
@@ -4494,11 +4503,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
         [self.tableView.topAnchor constraintEqualToAnchor:middleStack.bottomAnchor constant:10],
         [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:6],
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-10],
-        [self.tableView.bottomAnchor constraintEqualToAnchor:bottomBar.topAnchor constant:-4],
-        [bottomBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14],
-        [bottomBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
-        [bottomBar.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-4],
-        [bottomBar.heightAnchor constraintEqualToConstant:44],
+        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-4],
         [returnTop.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
         [returnTop.topAnchor constraintEqualToAnchor:self.tableView.topAnchor constant:4],
         [returnTop.heightAnchor constraintEqualToConstant:32],
@@ -5256,54 +5261,6 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     return bar;
 }
 
-- (UIView *)buildBottomQuickBar {
-    UIView *bar = [[UIView alloc] init];
-    afGlassCard(bar, 16);
-    bar.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.8];
-    bar.translatesAutoresizingMaskIntoConstraints = NO;
-    UIStackView *row = [[UIStackView alloc] init];
-    row.axis = UILayoutConstraintAxisHorizontal;
-    row.distribution = UIStackViewDistributionFillEqually;
-    row.spacing = 4;
-    row.translatesAutoresizingMaskIntoConstraints = NO;
-    NSArray<NSString *> *titles = @[@"收能量", @"任务总闸", @"定时关闭", @"后台循环"];
-    NSMutableArray<UISwitch *> *switches = [NSMutableArray array];
-    for (NSInteger i = 0; i < 4; i++) {
-        UIView *cell = [[UIView alloc] init];
-        UILabel *label = [[UILabel alloc] init];
-        label.text = titles[i];
-        label.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightSemibold];
-        label.textColor = afInkColor();
-        label.textAlignment = NSTextAlignmentCenter;
-        label.translatesAutoresizingMaskIntoConstraints = NO;
-        UISwitch *sw = [[UISwitch alloc] init];
-        sw.tag = 201 + i;
-        sw.transform = CGAffineTransformMakeScale(0.56, 0.56);
-        afStyleSwitch(sw);
-        [sw addTarget:self action:@selector(onQuickSwitchChanged:) forControlEvents:UIControlEventValueChanged];
-        sw.translatesAutoresizingMaskIntoConstraints = NO;
-        [cell addSubview:label]; [cell addSubview:sw];
-        [NSLayoutConstraint activateConstraints:@[
-            [label.topAnchor constraintEqualToAnchor:cell.topAnchor constant:2],
-            [label.centerXAnchor constraintEqualToAnchor:cell.centerXAnchor],
-            [label.leadingAnchor constraintGreaterThanOrEqualToAnchor:cell.leadingAnchor constant:1],
-            [label.trailingAnchor constraintLessThanOrEqualToAnchor:cell.trailingAnchor constant:-1],
-            [sw.centerXAnchor constraintEqualToAnchor:cell.centerXAnchor],
-            [sw.topAnchor constraintEqualToAnchor:label.bottomAnchor constant:-2],
-        ]];
-        [switches addObject:sw];
-        [row addArrangedSubview:cell];
-    }
-    self.bottomSwitches = switches;
-    [bar addSubview:row];
-    [NSLayoutConstraint activateConstraints:@[
-        [row.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor constant:6],
-        [row.trailingAnchor constraintEqualToAnchor:bar.trailingAnchor constant:-6],
-        [row.topAnchor constraintEqualToAnchor:bar.topAnchor constant:1],
-        [row.bottomAnchor constraintEqualToAnchor:bar.bottomAnchor constant:-1],
-    ]];
-    return bar;
-}
 
 - (void)onQuickSwitchChanged:(UISwitch *)sender {
     NSInteger idx = (NSInteger)(sender.tag % 100) - 1;
@@ -5354,10 +5311,6 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     AntForestManager *mgr = AntForestManager.sharedInstance;
     NSArray<NSNumber *> *values = @[@(mgr.enableAutoCollect), @(mgr.enableDailyTasks), @(mgr.enableScheduledGlobalShutdown), @(mgr.enableBackgroundLoop)];
     for (UISwitch *sw in self.quickSwitches) {
-        NSInteger idx = (NSInteger)(sw.tag % 100) - 1;
-        if (idx >= 0 && idx < 4) sw.on = [values[idx] boolValue];
-    }
-    for (UISwitch *sw in self.bottomSwitches) {
         NSInteger idx = (NSInteger)(sw.tag % 100) - 1;
         if (idx >= 0 && idx < 4) sw.on = [values[idx] boolValue];
     }
