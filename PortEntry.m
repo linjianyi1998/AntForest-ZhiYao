@@ -2971,7 +2971,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
                 @"【风控冷却导出与定时仅收本人】设置页可一键复制森林/庄园风控冷却状态与剩余时间排查文本；自动收取关闭但定时收取开启时，到点只收取本人能量。",
                 @"【使用说明与手动操作】新增独立使用说明页与手动操作面板（立即收好友能量、收自己、浇水、庄园体检、新村、领奖励、1V1、海洋监控）。",
                 @"【自定义 Toast 与卡片转场】所有操作反馈改用统一风格的深绿毛玻璃 Toast；子页面跳转统一加入卡片式淡入转场动画。",
-                @"【修复启动闪退】修复悬浮绿叶独立窗口在创建并显示时被系统窗口通知递归触发、重复创建窗口导致支付宝启动闪退的问题；自身悬浮窗的通知不再触发重建。"
+                @"【修复启动闪退】修复悬浮绿叶独立窗口在创建并显示时被系统窗口通知递归触发、重复创建窗口导致支付宝启动闪退的问题；自身悬浮窗的通知不再触发重建。",
+                @"【修复悬浮绿叶不显示】修复启动过早时悬浮窗口未挂到当前窗口场景（UIWindowScene）导致窗口永远不显示的问题：等场景就绪后再创建悬浮窗，并增加多次重试与场景变化重挂。"
             ]
         },
         @{
@@ -5631,29 +5632,39 @@ static NSTimeInterval sLeafLongPressSuppressTapUntil = 0;
 @end
 
 static UIWindowScene *afLeafActiveWindowScene(void) {
+    UIWindowScene *fallback = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class]) continue;
         UIWindowScene *ws = (UIWindowScene *)scene;
         if (ws.activationState == UISceneActivationStateForegroundActive) return ws;
+        // 优先保留前台非活跃场景（启动瞬间常见），其次是任意已连接场景
+        if (!fallback || ws.activationState == UISceneActivationStateForegroundInactive) fallback = ws;
     }
-    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-        if ([scene isKindOfClass:UIWindowScene.class]) return (UIWindowScene *)scene;
-    }
-    return nil;
+    return fallback;
 }
 
 static UIWindow *ensureLeafWindow(void) {
     static BOOL sCreatingLeafWindow = NO;
+    UIWindowScene *scene = afLeafActiveWindowScene();
     if (sLeafWindow) {
-        if (sLeafWindow.hidden) sLeafWindow.hidden = NO;
-        return sLeafWindow;
+        // 修复：早期在窗口场景还没准备好时用 initWithFrame: 建的 UIWindow 没挂到任何场景，永远不会显示。
+        // 一旦能拿到真实场景，就把这种“孤儿窗口”丢弃重建（按钮会重新创建，位置从 NSUserDefaults 恢复）。
+        if (scene && sLeafWindow.windowScene == nil) {
+            sLeafWindow.hidden = YES;
+            sLeafWindow = nil;
+        } else {
+            if (sLeafWindow.hidden) sLeafWindow.hidden = NO;
+            return sLeafWindow;
+        }
     }
     // 创建悬浮窗时 hidden=NO 会同步发出 UIWindowDidBecomeVisible/Key 通知，通知回调又会调用本函数；
     // 必须先把 sLeafWindow 登记好（且加创建中保护），否则会无限递归创建窗口导致启动闪退。
     if (sCreatingLeafWindow) return nil;
+    // iOS 13+ 场景化应用：没有 UIWindowScene 时先不创建（未挂场景的窗口不会显示），
+    // 交给 UIWindowDidBecomeKey / UIApplicationDidBecomeActive 通知和后续重试再建。
+    if (!scene) return nil;
     sCreatingLeafWindow = YES;
-    UIWindowScene *scene = afLeafActiveWindowScene();
-    AFLeafWindow *win = scene ? [[AFLeafWindow alloc] initWithWindowScene:scene] : [[AFLeafWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    AFLeafWindow *win = [[AFLeafWindow alloc] initWithWindowScene:scene];
     win.frame = UIScreen.mainScreen.bounds;
     win.backgroundColor = UIColor.clearColor;
     win.windowLevel = UIWindowLevelAlert + 5;
@@ -6203,7 +6214,7 @@ static void ensureLeafOnActiveWindow(BOOL reveal) {
 }
 
 static void scheduleLeafBootstrap(void) {
-    static const double delays[] = {0.4, 1.2, 2.5, 5.0};
+    static const double delays[] = {0.3, 0.8, 1.5, 2.5, 4.0, 6.0, 9.0};
     for (size_t i = 0; i < sizeof(delays) / sizeof(delays[0]); i++) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delays[i] * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             ensureLeafOnActiveWindow(NO);
