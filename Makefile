@@ -37,6 +37,7 @@ test:
 	sh tests/check_leaf_attach_window.sh
 	sh tests/check_switch_overflow.sh
 	sh tests/check_no_duplicate_entries.sh
+	sh tests/check_reward_browse_automation.sh
 
 $(TARGET): $(SOURCES)
 	@mkdir -p build
