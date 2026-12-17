@@ -35,6 +35,7 @@ test:
 	sh tests/check_v350_features.sh
 	sh tests/check_settings_visible.sh
 	sh tests/check_leaf_attach_window.sh
+	sh tests/check_switch_overflow.sh
 
 $(TARGET): $(SOURCES)
 	@mkdir -p build

@@ -15,11 +15,26 @@ grep -Fq '[self cancelManorHireScan];' "$source_file"
 grep -Fq '!self.enableManorHire || isManorRiskRestricted()' "$source_file"
 grep -Fq 'sManorHireNeededCount > 0 && self.enableManorHire' "$source_file"
 grep -Fq 'if (self.enableManorHire && isEating' "$source_file"
-grep -Fq ': YES; // 可在“蚂蚁庄园雇佣好友”页关闭' "$entry_file"
+grep -Fq ': YES; // 可在“蚂蚁庄园设置”页关闭' "$entry_file"
 
-echo "[3/3] Checking the hire panel exposes the switch and persists it..."
-grep -Fq 'toggleManorHireFriend:' "$entry_file"
+echo "[3/3] Checking the manor settings panel is the only page exposing the switch..."
+grep -Fq 'toggleHire:(UISwitch *)sender' "$entry_file"
 grep -Fq 'forKey:@"enableManorHire"]' "$entry_file"
 grep -Fq '自动雇佣好友小鸡' "$entry_file"
+grep -Fq 'self.title = @"选择雇佣好友";' "$entry_file"
+python - "$entry_file" <<'PY'
+import sys
+s = open(sys.argv[1], 'rb').read().decode('utf-8').replace('\r\n', '\n')
+a = s.index('@implementation AntForestManorHirePanel')
+b = s.index('\n@end', a)
+cls = s[a:b]
+assert 'UISwitch' not in cls, 'friend picker should not contain a switch anymore'
+assert 'hireSwitch' not in s[:a], 'AntForestManorHirePanel interface still declares hireSwitch'
+assert 'self.title = @\"蚂蚁庄园雇佣好友\";' not in s, 'old duplicated panel title still present'
+assert 'showManorHire' not in s, 'old showManorHire entry still present'
+assert 'addSubview:manorHire]' not in s, 'old duplicated root row still present'
+assert s.count('[[AntForestManorHirePanel alloc] init]') == 1, 'friend picker should only be pushed from manor settings'
+print('friend picker is switch-free and old duplicate entry removed')
+PY
 
 echo "All manor hire switch checks passed successfully!"
