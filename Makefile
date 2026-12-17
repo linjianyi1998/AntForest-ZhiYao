@@ -32,6 +32,7 @@ test:
 	sh tests/check_ui_polish.sh
 	sh tests/check_theme_ui.sh
 	sh tests/check_manor_feed_sign_dedupe.sh
+	sh tests/check_v350_features.sh
 
 $(TARGET): $(SOURCES)
 	@mkdir -p build

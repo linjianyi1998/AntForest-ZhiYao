@@ -48,7 +48,22 @@ NS_ASSUME_NONNULL_BEGIN
 @property (assign, nonatomic) BOOL enableAutoRain;
 @property (assign, nonatomic) BOOL enableAutoEarn;
 @property (assign, nonatomic) BOOL enableAutoRevive;
+@property (nonatomic, copy) NSString *reviveStartTime; // 自动复活生效开始时刻 HH:mm，默认 06:00
+@property (nonatomic, copy) NSString *reviveEndTime;   // 自动复活生效结束时刻 HH:mm，默认 23:59
+@property (assign, nonatomic) NSInteger reviveDailyLimit; // 自动复活每日上限，默认 6
 @property (assign, nonatomic) BOOL enableBackgroundLoop;
+// 全局自动化总开关（关闭后包括收取在内全部停止）
+@property (assign, nonatomic) BOOL enableGlobalAutomation;
+// 12 项日常任务总闸（关着时任务不发请求）
+@property (assign, nonatomic) BOOL enableDailyTasks;
+// 夜间降频（00:35~06:50 降低庄园巡检与森林扫描频率）
+@property (assign, nonatomic) BOOL enableLateNightThrottle;
+// 定时关闭全局自动化（默认 23:00，到点关闭全局开关并停真后台）
+@property (assign, nonatomic) BOOL enableScheduledGlobalShutdown;
+@property (nonatomic, copy) NSString *scheduledGlobalShutdownTime;
+@property (nonatomic, strong, nullable) NSTimer *scheduledGlobalShutdownTimer;
+// 日志保留条数上限
+@property (assign, nonatomic) NSInteger logRetentionLimit;
 @property (assign, nonatomic) BOOL enableScheduledCollect;
 @property (nonatomic, strong) NSArray<NSString *> *scheduledTimes;
 @property (assign, nonatomic) BOOL enableAutoWater;
@@ -60,6 +75,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) NSArray<NSString *> *energyRainGrantFriends; // 能量雨赠送好友名单（方式B：仅赠送已选好友）
 @property (assign, nonatomic) BOOL enableManorHire; // 蚂蚁庄园自动雇佣好友小鸡独立开关（知遥版默认开启，用户自行决定）
 @property (nonatomic, strong) NSArray<NSString *> *manorHireFriendIds; // 蚂蚁庄园手动指定雇佣好友名单（为空时自动从庄园好友榜雇佣）
+@property (assign, nonatomic) NSInteger manorHireCount; // 雇佣小鸡数量上限（1-2，默认 2）
+@property (assign, nonatomic) NSInteger manorHireMode; // 雇佣模式：0=名单优先（好友榜兜底） 1=仅指定名单 2=好友榜优先
+@property (assign, nonatomic) NSInteger manorHireMinFoodStock; // 最低饲料存量门槛，0=不限制
 
 @property (assign, nonatomic) BOOL enableCleanOcean; // 神奇海洋自动清理海域与找拼图
 @property (assign, nonatomic) BOOL enableAutoOceanTasks; // 神奇海洋自动做任务与领拼图
@@ -122,6 +140,21 @@ NS_ASSUME_NONNULL_BEGIN
 -(void)receiveAnimalEnergyWithPropId:(NSString *)propId propType:(NSString *)propType animalId:(NSString *)animalId;
 -(void)receiveAnimalEnergyWithPropId:(NSString *)propId propType:(NSString *)propType animalId:(NSString *)animalId energy:(NSInteger)energy name:(NSString *)name isCollected:(BOOL)isCollected;
 -(void)stopAutoCollectTimer;
+-(void)setGlobalAutomationEnabled:(BOOL)enabled persist:(BOOL)persist;
+-(void)startScheduledGlobalShutdownTimer;
+-(void)checkScheduledGlobalShutdown;
+-(NSString *)scheduledGlobalShutdownStatusText;
+-(NSString *)scheduledShutdownTimeString;
+-(void)runBackgroundPvpRewardCheckWithForce:(BOOL)force;
+-(void)sendPvpAutoEnableIfNeeded:(NSDictionary *)resData pvpInfo:(NSDictionary *)pvpInfo curRec:(NSDictionary *)curRec;
+-(NSString *)riskCooldownExportText;
+-(NSString *)scopedFriendCacheKeyForBaseKey:(NSString *)baseKey;
+-(NSData *)accountScopedDataForKey:(NSString *)baseKey;
+-(void)setAccountScopedData:(NSData *)data forKey:(NSString *)baseKey;
+-(void)saveFriendCacheSnapshotForUid:(NSString *)uid;
+-(void)loadFriendCacheSnapshotForUid:(NSString *)uid;
+-(void)clearCurrentAccountFriendCache;
+-(void)manualRunAction:(NSString *)action;
 
 -(void)cleanFriendsOcean:(NSString*)uid;
 -(void)cleanMyOcean;
@@ -253,11 +286,16 @@ NS_ASSUME_NONNULL_BEGIN
 -(void)mergeContactInfo:(NSDictionary *)info forUserId:(NSString *)uid;
 -(NSInteger)waterGrams;
 
-// 自定义能量优先静默期（HH:mm，留空表示停用该段）
+// 自定义能量优先静默期（三段，HH:mm，留空表示停用该段，每段可独立开关）
 @property (nonatomic, copy, nullable) NSString *quietWindow1Start;
 @property (nonatomic, copy, nullable) NSString *quietWindow1End;
 @property (nonatomic, copy, nullable) NSString *quietWindow2Start;
 @property (nonatomic, copy, nullable) NSString *quietWindow2End;
+@property (nonatomic, copy, nullable) NSString *quietWindow3Start;
+@property (nonatomic, copy, nullable) NSString *quietWindow3End;
+@property (nonatomic, assign) BOOL enableQuietWindow1;
+@property (nonatomic, assign) BOOL enableQuietWindow2;
+@property (nonatomic, assign) BOOL enableQuietWindow3;
 
 // 真爱树每日自动攒能量与领奖
 @property (nonatomic, assign) BOOL enableLoveTreeDonate;

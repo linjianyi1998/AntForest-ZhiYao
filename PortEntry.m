@@ -64,6 +64,156 @@ static void afStyleSegmented(UISegmentedControl *seg) {
     [seg setTitleTextAttributes:@{NSForegroundColorAttributeName: UIColor.whiteColor, NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightBold]} forState:UIControlStateSelected];
 }
 
+static void afShowToast(NSString *message) {
+    if (!message.length) return;
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ afShowToast(message); });
+        return;
+    }
+    UIWindow *win = nil;
+    for (UIWindow *w in UIApplication.sharedApplication.windows) {
+        if (w.hidden || w.windowLevel != UIWindowLevelNormal) continue;
+        if (w.bounds.size.width > 100 && w.rootViewController) { win = w; break; }
+    }
+    if (!win) win = UIApplication.sharedApplication.keyWindow;
+    if (!win) return;
+    for (UIView *old in [win.subviews copy]) {
+        if (old.tag == 0xAF70A5) [old removeFromSuperview];
+    }
+    UIView *toast = [[UIView alloc] init];
+    toast.tag = 0xAF70A5;
+    toast.backgroundColor = afAlpha(afThemeColor(0x123A33, 1.0), 0.92);
+    toast.layer.cornerRadius = 18;
+    toast.layer.shadowColor = UIColor.blackColor.CGColor;
+    toast.layer.shadowOpacity = 0.18;
+    toast.layer.shadowRadius = 10;
+    toast.layer.shadowOffset = CGSizeMake(0, 4);
+    toast.userInteractionEnabled = NO;
+    toast.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"checkmark.circle.fill"]];
+    icon.tintColor = afThemeColor(0x6BF0C0, 1.0);
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *label = [[UILabel alloc] init];
+    label.text = message;
+    label.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    label.textColor = UIColor.whiteColor;
+    label.numberOfLines = 0;
+    label.textAlignment = NSTextAlignmentLeft;
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    [toast addSubview:icon];
+    [toast addSubview:label];
+    [NSLayoutConstraint activateConstraints:@[
+        [icon.leadingAnchor constraintEqualToAnchor:toast.leadingAnchor constant:14],
+        [icon.centerYAnchor constraintEqualToAnchor:toast.centerYAnchor],
+        [icon.widthAnchor constraintEqualToConstant:16],
+        [icon.heightAnchor constraintEqualToConstant:16],
+        [label.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:8],
+        [label.trailingAnchor constraintEqualToAnchor:toast.trailingAnchor constant:-16],
+        [label.topAnchor constraintEqualToAnchor:toast.topAnchor constant:10],
+        [label.bottomAnchor constraintEqualToAnchor:toast.bottomAnchor constant:-10],
+    ]];
+    [win addSubview:toast];
+    [NSLayoutConstraint activateConstraints:@[
+        [toast.centerXAnchor constraintEqualToAnchor:win.centerXAnchor],
+        [toast.bottomAnchor constraintEqualToAnchor:win.safeAreaLayoutGuide.bottomAnchor constant:-110],
+        [toast.widthAnchor constraintLessThanOrEqualToAnchor:win.widthAnchor constant:-48],
+    ]];
+    toast.alpha = 0;
+    toast.transform = CGAffineTransformMakeScale(0.92, 0.92);
+    [UIView animateWithDuration:0.18 animations:^{
+        toast.alpha = 1;
+        toast.transform = CGAffineTransformIdentity;
+    } completion:^(__unused BOOL finished) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [UIView animateWithDuration:0.22 animations:^{
+                toast.alpha = 0;
+                toast.transform = CGAffineTransformMakeScale(0.96, 0.96);
+            } completion:^(__unused BOOL finished2) {
+                [toast removeFromSuperview];
+            }];
+        });
+    }];
+}
+
+static void afCopyTextWithToast(NSString *text, NSString *message) {
+    if (text.length) UIPasteboard.generalPasteboard.string = text;
+    afShowToast(message.length ? message : @"已复制到剪贴板");
+}
+
+static void afPushCard(UIViewController *from, UIViewController *to) {
+    if (!from || !to) return;
+    UINavigationController *nav = from.navigationController;
+    if (!nav) return;
+    CATransition *transition = [CATransition animation];
+    transition.duration = 0.28;
+    transition.type = kCATransitionFade;
+    transition.subtype = kCATransitionFromBottom;
+    transition.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+    [nav.view.layer addAnimation:transition forKey:@"afCardTransition"];
+    [nav pushViewController:to animated:NO];
+}
+
+static void afPresentTimePicker(UIViewController *presenter, NSString *title, NSString *currentTime, void (^onSave)(NSString *newTime)) {
+    if (!presenter) return;
+    NSString *cur = currentTime.length ? currentTime : @"23:00";
+    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    formatter.dateFormat = @"HH:mm";
+    NSDate *currentDate = [formatter dateFromString:cur] ?: [NSDate date];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:@"请选择时间（24 小时制）" preferredStyle:UIAlertControllerStyleAlert];
+    UIViewController *vc = [[UIViewController alloc] init];
+    vc.preferredContentSize = CGSizeMake(270, 160);
+    UIDatePicker *picker = [[UIDatePicker alloc] initWithFrame:CGRectMake(0, 0, 270, 160)];
+    picker.datePickerMode = UIDatePickerModeTime;
+    if (@available(iOS 13.4, *)) picker.preferredDatePickerStyle = UIDatePickerStyleWheels;
+    picker.locale = [NSLocale localeWithLocaleIdentifier:@"zh_CN"];
+    picker.date = currentDate;
+    [vc.view addSubview:picker];
+    [alert setValue:vc forKey:@"contentViewController"];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        NSString *newTime = [formatter stringFromDate:picker.date];
+        if (onSave) onSave(newTime);
+    }]];
+    [presenter presentViewController:alert animated:YES completion:nil];
+}
+
+static void afPresentTextInput(UIViewController *presenter, NSString *title, NSString *message, NSString *current, NSString *placeholder, void (^onSave)(NSString *text)) {
+    if (!presenter) return;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField * _Nonnull textField) {
+        textField.text = current ?: @"";
+        textField.placeholder = placeholder;
+        textField.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        NSString *text = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
+        if (onSave) onSave(text);
+    }]];
+    [presenter presentViewController:alert animated:YES completion:nil];
+}
+
+static void afPresentChoiceSheet(UIViewController *presenter, UIView *sourceView, NSString *title, NSString *message, NSArray<NSString *> *options, NSInteger currentIndex, void (^onSelect)(NSInteger index)) {
+    if (!presenter) return;
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSInteger i = 0; i < (NSInteger)options.count; i++) {
+        NSString *t = options[i];
+        if (i == currentIndex) t = [t stringByAppendingString:@"  ✓"];
+        [sheet addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+            if (onSelect) onSelect(i);
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    if (sheet.popoverPresentationController) {
+        sheet.popoverPresentationController.sourceView = sourceView ?: presenter.view;
+        sheet.popoverPresentationController.sourceRect = sourceView ? sourceView.bounds : CGRectMake(CGRectGetMidX(presenter.view.bounds), CGRectGetMidY(presenter.view.bounds), 1, 1);
+    }
+    [presenter presentViewController:sheet animated:YES completion:nil];
+}
+
 @interface AFThemeBackgroundView : UIView {
     CAGradientLayer *_baseGradient;
     NSArray<CAGradientLayer *> *_glowLayers;
@@ -1349,7 +1499,7 @@ static void installEarnEnergyCollector(id controller) {
     });
 }
 
-@interface AntForestLogPanel : UIViewController <UITableViewDataSource>
+@interface AntForestLogPanel : UIViewController <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) UILabel *todayLabel;
 @property (nonatomic, strong) UILabel *totalLabel;
@@ -1361,6 +1511,37 @@ static void installEarnEnergyCollector(id controller) {
 @property (nonatomic, assign) NSInteger selectedCategory; // 0=全部, 1=森林, 2=庄园, 3=海洋, 4=农场, 5=任务, 6=系统
 @property (nonatomic, strong) NSArray<UIButton *> *categoryButtons;
 @property (nonatomic, strong) NSArray<NSArray *> *filteredEntries; // @[ @(seq), rawString ]
+@property (nonatomic, strong) UIButton *globalPowerButton;
+@property (nonatomic, strong) NSArray<UISwitch *> *quickSwitches;
+@property (nonatomic, strong) NSArray<UISwitch *> *bottomSwitches;
+@property (nonatomic, strong) NSMutableArray<UIButton *> *shutdownTimeButtons;
+@property (nonatomic, strong) UIButton *returnTopButton;
+@property (nonatomic, assign) NSInteger unreadCount;
+@property (nonatomic, assign) NSInteger lastSeenLogCount;
+@property (nonatomic, strong) NSString *lastTopLogRaw;
+@property (nonatomic, strong) NSMutableSet<NSString *> *highlightKeys;
+@property (nonatomic, assign) NSInteger highlightGeneration;
+@end
+
+@interface AntForestHelpPanel : UIViewController
+@end
+
+@interface AntForestManualPanel : UIViewController
+@end
+
+@interface AntForestManorSettingsPanel : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, strong) UITableView *tableView;
+@end
+
+@interface AntForestReviveSettingsPanel : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, strong) UITableView *tableView;
+@end
+
+@interface AFKeepAliveCenterPanel : UIViewController
+@property (nonatomic, strong) UITextView *statusTextView;
+@property (nonatomic, strong) UISwitch *keepAliveSwitch;
+@property (nonatomic, strong) UISwitch *scheduledSwitch;
+@property (nonatomic, strong) UILabel *scheduledDetailLabel;
 @end
 
 @interface AntForestSchedulePanel : UIViewController <UITableViewDataSource, UITableViewDelegate>
@@ -1395,6 +1576,20 @@ static void installEarnEnergyCollector(id controller) {
 @property (nonatomic, strong) UILabel *speedModeDetailLabel;
 @property (nonatomic, strong) UIButton *riskCooldownButton;
 @property (nonatomic, strong) UIButton *villageStallHoursButton;
+@property (nonatomic, strong) UIButton *shutdownRowButton;
+@property (nonatomic, strong) UIButton *logLimitRowButton;
+@property (nonatomic, strong) UIButton *dailyTasksRowButton;
+@property (nonatomic, strong) UISwitch *dailyTasksSwitch;
+@property (nonatomic, strong) UISwitch *lateNightSwitch;
+@property (nonatomic, strong) UISwitch *shutdownSwitch;
+@property (nonatomic, strong) UIView *tipCardView;
+@property (nonatomic, strong) UIScrollView *settingsScrollView;
+@property (nonatomic, strong) UIView *settingsContentView;
+@property (nonatomic, strong) NSMutableArray<UIView *> *settingsCards;
+@property (nonatomic, weak) UIView *draggingCard;
+@property (nonatomic, assign) CGPoint dragStartPoint;
+@property (nonatomic, assign) BOOL dragMoved;
+@property (nonatomic, assign) BOOL settingsOrderInitialized;
 @end
 
 @interface AntForestQuietWindowPanel : UIViewController <UITableViewDataSource, UITableViewDelegate>
@@ -2497,7 +2692,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     header.numberOfLines = 0;
     header.font = [UIFont systemFontOfSize:13];
     header.textColor = afMutedColor();
-    header.text = @"静默期内暂停所有日常任务，全力优先收取能量。两段时刻均可自定义，格式 HH:mm（如 07:00）；留空即停用该段，支持跨午夜（如 23:30~00:30）。";
+    header.text = @"静默期内暂停所有日常任务，全力优先收取能量。共三段，可分别开关与设置起止时刻，格式 HH:mm（如 07:00）；留空即停用该段，支持跨午夜（如 23:30~00:30）。关闭对应段的开关即完全不静默。";
     UIView *headerWrap = [[UIView alloc] initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, 84)];
     header.translatesAutoresizingMaskIntoConstraints = NO;
     [headerWrap addSubview:header];
@@ -2529,9 +2724,12 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 
 - (NSString *)keyNameForIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == 0) {
-        return indexPath.row == 0 ? @"quietWindow1Start" : @"quietWindow1End";
+        return indexPath.row == 1 ? @"quietWindow1Start" : @"quietWindow1End";
     }
-    return indexPath.row == 0 ? @"quietWindow2Start" : @"quietWindow2End";
+    if (indexPath.section == 1) {
+        return indexPath.row == 1 ? @"quietWindow2Start" : @"quietWindow2End";
+    }
+    return indexPath.row == 1 ? @"quietWindow3Start" : @"quietWindow3End";
 }
 
 - (NSString *)valueForKeyName:(NSString *)key {
@@ -2540,6 +2738,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     if ([key isEqualToString:@"quietWindow1End"]) return mgr.quietWindow1End ?: @"";
     if ([key isEqualToString:@"quietWindow2Start"]) return mgr.quietWindow2Start ?: @"";
     if ([key isEqualToString:@"quietWindow2End"]) return mgr.quietWindow2End ?: @"";
+    if ([key isEqualToString:@"quietWindow3Start"]) return mgr.quietWindow3Start ?: @"";
+    if ([key isEqualToString:@"quietWindow3End"]) return mgr.quietWindow3End ?: @"";
     return @"";
 }
 
@@ -2566,6 +2766,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     else if ([key isEqualToString:@"quietWindow1End"]) mgr.quietWindow1End = normalized;
     else if ([key isEqualToString:@"quietWindow2Start"]) mgr.quietWindow2Start = normalized;
     else if ([key isEqualToString:@"quietWindow2End"]) mgr.quietWindow2End = normalized;
+    else if ([key isEqualToString:@"quietWindow3Start"]) mgr.quietWindow3Start = normalized;
+    else if ([key isEqualToString:@"quietWindow3End"]) mgr.quietWindow3End = normalized;
     [NSUserDefaults.standardUserDefaults setObject:normalized forKey:key];
     [NSUserDefaults.standardUserDefaults synchronize];
     [mgr recordStage:[NSString stringWithFormat:@"静默期 · %@ 已设为 %@，当前 %@", key, normalized.length ? normalized : @"停用", [mgr quietWindowsDescription]]];
@@ -2582,19 +2784,56 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [self refreshTable];
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return 2; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return 3; }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return section == 0 ? @"静默时段 1" : @"静默时段 2";
+    return [NSString stringWithFormat:@"静默时段 %ld", (long)(section + 1)];
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section == 1) {
+    if (section == 2) {
         return [NSString stringWithFormat:@"当前生效：%@", [AntForestManager.sharedInstance quietWindowsDescription]];
     }
     return nil;
 }
 
+- (BOOL)isSegmentEnabledForSection:(NSInteger)section {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    NSString *key = [NSString stringWithFormat:@"enableQuietWindow%ld", (long)(section + 1)];
+    BOOL fallback = (section < 2);
+    if ([d objectForKey:key] == nil) return fallback;
+    return [d boolForKey:key];
+}
+
+- (void)toggleQuietSegment:(UISwitch *)sender {
+    NSInteger section = sender.tag - 500;
+    if (section < 0 || section > 2) return;
+    NSString *key = [NSString stringWithFormat:@"enableQuietWindow%ld", (long)(section + 1)];
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    if (section == 0) mgr.enableQuietWindow1 = sender.on;
+    else if (section == 1) mgr.enableQuietWindow2 = sender.on;
+    else mgr.enableQuietWindow3 = sender.on;
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:key];
+    [NSUserDefaults.standardUserDefaults synchronize];
+    [mgr recordStage:[NSString stringWithFormat:@"静默时段 · 第 %ld 段已%@（%@）", (long)(section + 1), sender.on ? @"开启" : @"关闭", [mgr quietWindowsDescription]]];
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"QuietWindowsUpdated" object:nil];
+    [self refreshTable];
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.row == 0) {
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"quietWindowSwitchCell"];
+        if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"quietWindowSwitchCell"];
+        cell.textLabel.text = @"启用本段静默";
+        cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        UISwitch *sw = [[UISwitch alloc] init];
+        sw.tag = 500 + indexPath.section;
+        sw.on = [self isSegmentEnabledForSection:indexPath.section];
+        afStyleSwitch(sw);
+        [sw addTarget:self action:@selector(toggleQuietSegment:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = sw;
+        return cell;
+    }
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"quietWindowCell"];
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"quietWindowCell"];
@@ -2602,7 +2841,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     }
     NSString *key = [self keyNameForIndexPath:indexPath];
     NSString *val = [self valueForKeyName:key];
-    cell.textLabel.text = (indexPath.row == 0) ? @"开始时刻" : @"结束时刻";
+    cell.textLabel.text = (indexPath.row == 1) ? @"开始时刻" : @"结束时刻";
     cell.detailTextLabel.text = val.length ? val : @"已停用（点击设置）";
     cell.detailTextLabel.textColor = val.length ? afInkColor() : UIColor.tertiaryLabelColor;
     return cell;
@@ -2610,13 +2849,14 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.row == 0) return;
     [self editRowAtIndexPath:indexPath];
 }
 
 - (void)editRowAtIndexPath:(NSIndexPath *)indexPath {
     NSString *key = [self keyNameForIndexPath:indexPath];
     NSString *current = [self valueForKeyName:key];
-    NSString *title = [NSString stringWithFormat:@"%@ · %@", indexPath.section == 0 ? @"静默时段 1" : @"静默时段 2", indexPath.row == 0 ? @"开始时刻" : @"结束时刻"];
+    NSString *title = [NSString stringWithFormat:@"静默时段 %ld · %@", (long)(indexPath.section + 1), indexPath.row == 1 ? @"开始时刻" : @"结束时刻"];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
                                                                    message:@"格式 HH:mm（24 小时制，如 07:30）\n留空并保存即停用该时刻"
                                                             preferredStyle:UIAlertControllerStyleAlert];
@@ -2686,7 +2926,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     verTitle.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *verSub = [[UILabel alloc] init];
-    verSub.text = @"含原版 v3.3.2 · 本版详细更新说明";
+    verSub.text = @"含原版 v3.3.2 · 交互与调度增强 · 本版详细更新说明";
     verSub.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
     verSub.textColor = afMutedColor();
     verSub.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2710,6 +2950,29 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [stack addArrangedSubview:headerCard];
 
     NSArray<NSDictionary *> *sections = @[
+        @{
+            @"title": @"知遥版 v3.4.0 · 交互与调度增强（本次更新）",
+            @"icon": @"wand.and.stars",
+            @"items": @[
+                @"【全局自动化总开关】主面板左上角新增电源按钮，关闭后包括收取、后台循环、定时任务与真后台保活全部停止；开启时震动反馈并给出提示。",
+                @"【定时关闭全局自动化】默认每日 23:00 到点自动关闭全局开关并停掉真后台；设置页可开关、改时刻并查看最近执行日期；四列开关第三列也可操作。",
+                @"【日常任务总闸】12 项日常任务增加独立总闸（默认开启，保持原有行为）；关闭时任务一律不发请求，设置页顶部提示卡会变成橙色，点一下直接开启。",
+                @"【三段静默时段】由两段扩展为三段，每段可独立开关并设置起止时刻，支持跨午夜；静默期间只暂停任务域，收能量、收自己、定时收取、浇水、复活与步数模拟不受影响。",
+                @"【夜间降频开关】00:35–06:50 降低庄园巡检（45 分钟一轮）与森林扫描（30 分钟一轮）频率，可单独关闭按白天档位运行；定时与蹲点抢收、收自己能量不受影响。",
+                @"【真后台保活增强】改为内嵌 3 段静音 WAV 循环轮播，支持音频中断续播、播放器重建、每次播完检查与 2 秒心跳；新增真后台定时关闭（可设时刻）与状态自检页，检查 UIBackgroundModes、音频会话、播放器状态、后台心跳和持久化保活标志。",
+                @"【四列快捷开关】主面板新增四列开关：偷取能量、任务总闸、定时关闭、后台循环；长按任意一列弹出气泡说明，定时关闭列点击可改时刻。版本号与统计区上方新增电源键。",
+                @"【卡片拖动排序】主面板分类卡片与设置页卡片均支持长按拖动排序并记住顺序；设置页拖动靠近上下边缘会自动滚动，松手保存顺序，长按不动弹出该卡说明。",
+                @"【悬浮绿叶独立窗口】绿叶改为独立悬浮窗口，可拖动、松手自动吸附最近一侧并记忆位置；双击绿叶可隐藏，点击边缘小圆点恢复；长按仍切换常驻后台。",
+                @"【日志面板重做】分类长按复制该类日志、右上角复制当前可见日志与设置；清空菜单支持分项清理、按分类清理、设置日志保留条数（默认 200 条）并在清空后刷新当前 H5 页面；上翻历史日志时出现「返回最新」与新日志高亮和未读数；底部新增四列快捷开关。",
+                @"【蚂蚁庄园独立设置页】可设雇佣数量（1–2 只）、雇佣模式（名单优先/仅指定名单/好友榜优先）、最低饲料存量门槛（0 为不限制）；指定名单保持选择顺序，失败自动试探下一位并按模式决定是否回退好友榜。",
+                @"【自动复活独立设置页】可设生效时段（默认 06:00–23:59，支持跨午夜）与每日上限（3/6/10/15/20，默认 6 位），到上限当天停止、次日归零。",
+                @"【好友列表按账号隔离】好友昵称、能量球与排行榜缓存按账号分开保存并自动迁移旧数据；设置页可清空当前账号的浇水/能量雨好友缓存与勾选名单（保留浇水次数记录）。",
+                @"【1V1 能量挑战自动开启】检测到 1V1 能量挑战未开启时，每日自动调用 updateUserConfig 开启一次；并继续自动领取每日奖励。",
+                @"【风控冷却导出与定时仅收本人】设置页可一键复制森林/庄园风控冷却状态与剩余时间排查文本；自动收取关闭但定时收取开启时，到点只收取本人能量。",
+                @"【使用说明与手动操作】新增独立使用说明页与手动操作面板（立即收好友能量、收自己、浇水、庄园体检、新村、领奖励、1V1、海洋监控）。",
+                @"【自定义 Toast 与卡片转场】所有操作反馈改用统一风格的深绿毛玻璃 Toast；子页面跳转统一加入卡片式淡入转场动画。"
+            ]
+        },
         @{
             @"title": @"知遥版 v3.4.0（本版新增）",
             @"icon": @"sparkles",
@@ -2919,20 +3182,29 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     scrollView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     scrollView.alwaysBounceVertical = YES;
     [self.view addSubview:scrollView];
+    self.settingsScrollView = scrollView;
     
     UIView *contentView = [[UIView alloc] init];
     contentView.translatesAutoresizingMaskIntoConstraints = NO;
     [scrollView addSubview:contentView];
+    self.settingsContentView = contentView;
+    self.settingsCards = [NSMutableArray array];
     
     UIView *quietTipCard = [[UIView alloc] init];
     afGlassCard(quietTipCard, 20);
     quietTipCard.backgroundColor = afAlpha(afAccentGreen(), 0.13);
     quietTipCard.translatesAutoresizingMaskIntoConstraints = NO;
+    quietTipCard.accessibilityIdentifier = @"tip";
+    quietTipCard.userInteractionEnabled = YES;
+    UITapGestureRecognizer *tipTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTopTipTapped)];
+    [quietTipCard addGestureRecognizer:tipTap];
+    self.tipCardView = quietTipCard;
     UIImageView *quietIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"clock.fill"]];
     quietIcon.tintColor = afDeepTeal();
+    quietIcon.tag = 1009;
     quietIcon.translatesAutoresizingMaskIntoConstraints = NO;
     UILabel *quietLabel = [[UILabel alloc] init];
-    quietLabel.text = [NSString stringWithFormat:@"能量优先静默期（可自定义）：每日 %@ 暂停所有日常任务，全力优先收取能量；其余时段按设定时刻自动执行。", [AntForestManager.sharedInstance quietWindowsDescription]];
+    quietLabel.text = [NSString stringWithFormat:@"能量优先静默期（共三段可开关）：每日 %@ 暂停任务域，优先收取能量；其余时段按设定时刻自动执行。点击卡片查看使用说明。", [AntForestManager.sharedInstance quietWindowsDescription]];
     quietLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
     quietLabel.textColor = afInkColor();
     quietLabel.numberOfLines = 0;
@@ -2951,7 +3223,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [quietLabel.trailingAnchor constraintEqualToAnchor:quietTipCard.trailingAnchor constant:-14],
     ]];
     
-    NSString *quietBtnDetail = [NSString stringWithFormat:@"当前 %@；点击自定义两段起止时刻，留空即停用", [AntForestManager.sharedInstance quietWindowsDescription]];
+    NSString *quietBtnDetail = [NSString stringWithFormat:@"当前 %@；点击自定义三段起止时刻与开关，留空即停用", [AntForestManager.sharedInstance quietWindowsDescription]];
     UIButton *quietWindow = [self settingsButtonWithTitle:@"能量优先静默期（可自定义）" detail:quietBtnDetail icon:@"clock.fill" action:@selector(showQuietWindows)];
     self.quietWindowButton = quietWindow;
 
@@ -2963,6 +3235,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UIView *speedCard = [[UIView alloc] init];
     afGlassCard(speedCard, 20);
     speedCard.translatesAutoresizingMaskIntoConstraints = NO;
+    speedCard.accessibilityIdentifier = @"speed";
     UIImageView *speedIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"speedometer"]];
     speedIcon.tintColor = afDeepTeal();
     speedIcon.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3078,8 +3351,27 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UIButton *captureRow = [self settingsButtonWithTitle:@"抓包（记录 H5 请求）" detail:@"打开后把每条发出的请求与参数、以及对应的回包结果记进「查看抓包记录」（最多 600 条），用于支付宝改接口时补参数" icon:@"antenna.radiowaves.left.and.right" action:nil];
     UISwitch *captureSwitch = [[UISwitch alloc] init]; captureSwitch.on = sRPCCaptureEnabled; captureSwitch.translatesAutoresizingMaskIntoConstraints = NO; [captureSwitch addTarget:self action:@selector(toggleRPCCapture:) forControlEvents:UIControlEventValueChanged]; [captureRow addSubview:captureSwitch];
     UIButton *captureLogRow = [self settingsButtonWithTitle:@"查看抓包记录" detail:@"复制或清空已记录的请求与回包" icon:@"list.bullet.rectangle" action:@selector(showRPCCapture)];
+
+    AntForestManager *mgrS = AntForestManager.sharedInstance;
+    UIButton *dailyTaskRow = [self settingsButtonWithTitle:@"日常任务总闸（12 项）" detail:@"关着时 12 项日常任务一律不发请求；与全局自动化、静默时段是“与”的关系" icon:@"switch.2" action:@selector(handleTopTipTapped) showChevron:NO];
+    self.dailyTasksRowButton = dailyTaskRow;
+    UISwitch *dailyTaskSwitch = [[UISwitch alloc] init]; dailyTaskSwitch.on = mgrS.enableDailyTasks; dailyTaskSwitch.translatesAutoresizingMaskIntoConstraints = NO; [dailyTaskSwitch addTarget:self action:@selector(toggleDailyTasks:) forControlEvents:UIControlEventValueChanged]; self.dailyTasksSwitch = dailyTaskSwitch;
+    UIButton *nightRow = [self settingsButtonWithTitle:@"夜间降频（00:35–06:50）" detail:@"降低庄园巡检（45 分钟）与森林扫描（30 分钟）频率；定时与蹲点抢收、收自己不受影响" icon:@"moon.stars.fill" action:nil showChevron:NO];
+    UISwitch *nightSwitch = [[UISwitch alloc] init]; nightSwitch.on = mgrS.enableLateNightThrottle; nightSwitch.translatesAutoresizingMaskIntoConstraints = NO; [nightSwitch addTarget:self action:@selector(toggleLateNightThrottle:) forControlEvents:UIControlEventValueChanged]; self.lateNightSwitch = nightSwitch;
+    UIButton *shutdownRow = [self settingsButtonWithTitle:@"定时关闭全局自动化" detail:[mgrS scheduledGlobalShutdownStatusText] icon:@"power" action:@selector(showScheduledShutdownTimePicker) showChevron:NO];
+    self.shutdownRowButton = shutdownRow;
+    UISwitch *shutdownSwitch = [[UISwitch alloc] init]; shutdownSwitch.on = mgrS.enableScheduledGlobalShutdown; shutdownSwitch.translatesAutoresizingMaskIntoConstraints = NO; [shutdownSwitch addTarget:self action:@selector(toggleScheduledGlobalShutdown:) forControlEvents:UIControlEventValueChanged]; self.shutdownSwitch = shutdownSwitch;
+    UIButton *manorSettingsRow = [self settingsButtonWithTitle:@"蚂蚁庄园设置" detail:@"雇佣数量（1–2 只）· 雇佣模式 · 最低饲料存量门槛 · 好友名单顺序与回退" icon:@"gearshape.2.fill" action:@selector(showManorSettings)];
+    UIButton *reviveSettingsRow = [self settingsButtonWithTitle:@"自动复活设置" detail:@"复活生效时段与每日上限（默认 06:00–23:59，每日最多 6 位）" icon:@"heart.text.square.fill" action:@selector(showReviveSettings)];
+    UIButton *keepAliveRow = [self settingsButtonWithTitle:@"常驻后台与真后台状态" detail:@"UIBackgroundModes / 音频会话 / 播放器 / 后台心跳自检，设置定时关闭真后台" icon:@"waveform.path.ecg" action:@selector(showKeepAliveCenter)];
+    UIButton *helpRow = [self settingsButtonWithTitle:@"使用说明" detail:@"全部功能与隐藏操作：全局开关、四列开关、拖动排序、绿叶手势、日志操作" icon:@"book.fill" action:@selector(showHelp)];
+    UIButton *manualRow = [self settingsButtonWithTitle:@"手动操作面板" detail:@"一键立即收好友能量、收自己、浇水、庄园体检、新村、领奖励、1V1、海洋监控" icon:@"hand.tap.fill" action:@selector(showManualPanel)];
+    UIButton *exportRiskRow = [self settingsButtonWithTitle:@"导出风控冷却信息" detail:@"复制当前森林/庄园冷却状态、剩余时间与开关状态排查文本" icon:@"doc.text.fill" action:@selector(exportRiskCooldown)];
+    UIButton *clearCacheRow = [self settingsButtonWithTitle:@"好友缓存（按账号隔离）" detail:@"好友昵称/能量球/排行榜按账号隔离保存；点击可清空当前账号浇水/能量雨好友缓存" icon:@"person.2.circle.fill" action:@selector(showClearFriendCacheConfirm)];
+    UIButton *logLimitRow = [self settingsButtonWithTitle:@"日志保留上限" detail:[NSString stringWithFormat:@"当前保留 %ld 条运行日志（可选 100–1000 条）", (long)mgrS.logRetentionLimit] icon:@"list.bullet" action:@selector(showLogRetentionPicker)];
+    self.logLimitRowButton = logLimitRow;
     
-    [contentView addSubview:quietTipCard]; [contentView addSubview:speedCard]; [contentView addSubview:riskCooldown]; [contentView addSubview:quietWindow]; [contentView addSubview:loveTree]; [contentView addSubview:schedule]; [contentView addSubview:step]; [contentView addSubview:water]; [contentView addSubview:rainGrant]; [contentView addSubview:revive]; [contentView addSubview:earn]; [contentView addSubview:ocean]; [contentView addSubview:oceanTasks]; [contentView addSubview:reward]; [contentView addSubview:aiFish]; [contentView addSubview:dodoTasks]; [contentView addSubview:farmTasks]; [contentView addSubview:goldenBean]; [contentView addSubview:manorTasks]; [contentView addSubview:manorHire]; [contentView addSubview:antVillage]; [contentView addSubview:villageStallHours]; [contentView addSubview:villageKick]; [contentView addSubview:patrolNew]; [contentView addSubview:ecoLife]; [contentView addSubview:captureRow]; [contentView addSubview:captureLogRow];
+    [contentView addSubview:quietTipCard]; [contentView addSubview:speedCard]; [contentView addSubview:riskCooldown]; [contentView addSubview:quietWindow]; [contentView addSubview:loveTree]; [contentView addSubview:schedule]; [contentView addSubview:step]; [contentView addSubview:water]; [contentView addSubview:rainGrant]; [contentView addSubview:revive]; [contentView addSubview:earn]; [contentView addSubview:ocean]; [contentView addSubview:oceanTasks]; [contentView addSubview:reward]; [contentView addSubview:aiFish]; [contentView addSubview:dodoTasks]; [contentView addSubview:farmTasks]; [contentView addSubview:goldenBean]; [contentView addSubview:manorTasks]; [contentView addSubview:manorHire]; [contentView addSubview:antVillage]; [contentView addSubview:villageStallHours]; [contentView addSubview:villageKick]; [contentView addSubview:patrolNew]; [contentView addSubview:ecoLife]; [contentView addSubview:captureRow]; [contentView addSubview:captureLogRow] [contentView addSubview:dailyTaskRow]; [contentView addSubview:nightRow]; [contentView addSubview:shutdownRow]; [contentView addSubview:manorSettingsRow]; [contentView addSubview:reviveSettingsRow]; [contentView addSubview:keepAliveRow]; [contentView addSubview:helpRow]; [contentView addSubview:manualRow]; [contentView addSubview:exportRiskRow]; [contentView addSubview:clearCacheRow]; [contentView addSubview:logLimitRow];
     [NSLayoutConstraint activateConstraints:@[
         [contentView.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor],
         [contentView.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor],
@@ -3114,7 +3406,21 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [ecoLife.topAnchor constraintEqualToAnchor:patrolNew.bottomAnchor constant:12], [ecoLife.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [ecoLife.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [ecoLife.heightAnchor constraintEqualToConstant:70],
         [captureRow.topAnchor constraintEqualToAnchor:ecoLife.bottomAnchor constant:12], [captureRow.leadingAnchor constraintEqualToAnchor:ecoLife.leadingAnchor], [captureRow.trailingAnchor constraintEqualToAnchor:ecoLife.trailingAnchor], [captureRow.heightAnchor constraintEqualToConstant:70],
         [captureLogRow.topAnchor constraintEqualToAnchor:captureRow.bottomAnchor constant:12], [captureLogRow.leadingAnchor constraintEqualToAnchor:ecoLife.leadingAnchor], [captureLogRow.trailingAnchor constraintEqualToAnchor:ecoLife.trailingAnchor], [captureLogRow.heightAnchor constraintEqualToConstant:64],
-        [captureLogRow.bottomAnchor constraintEqualToAnchor:contentView.bottomAnchor constant:-24],
+        [dailyTaskRow.topAnchor constraintEqualToAnchor:captureLogRow.bottomAnchor constant:12], [dailyTaskRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [dailyTaskRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
+        [nightRow.topAnchor constraintEqualToAnchor:dailyTaskRow.bottomAnchor constant:12], [nightRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [nightRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
+        [shutdownRow.topAnchor constraintEqualToAnchor:nightRow.bottomAnchor constant:12], [shutdownRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [shutdownRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
+        [manorSettingsRow.topAnchor constraintEqualToAnchor:shutdownRow.bottomAnchor constant:12], [manorSettingsRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [manorSettingsRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
+        [reviveSettingsRow.topAnchor constraintEqualToAnchor:manorSettingsRow.bottomAnchor constant:12], [reviveSettingsRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [reviveSettingsRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
+        [keepAliveRow.topAnchor constraintEqualToAnchor:reviveSettingsRow.bottomAnchor constant:12], [keepAliveRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [keepAliveRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
+        [helpRow.topAnchor constraintEqualToAnchor:keepAliveRow.bottomAnchor constant:12], [helpRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [helpRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
+        [manualRow.topAnchor constraintEqualToAnchor:helpRow.bottomAnchor constant:12], [manualRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [manualRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
+        [exportRiskRow.topAnchor constraintEqualToAnchor:manualRow.bottomAnchor constant:12], [exportRiskRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [exportRiskRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
+        [clearCacheRow.topAnchor constraintEqualToAnchor:exportRiskRow.bottomAnchor constant:12], [clearCacheRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [clearCacheRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
+        [logLimitRow.topAnchor constraintEqualToAnchor:clearCacheRow.bottomAnchor constant:12], [logLimitRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [logLimitRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor],
+        [logLimitRow.bottomAnchor constraintEqualToAnchor:contentView.bottomAnchor constant:-24],
+        [dailyTaskSwitch.trailingAnchor constraintEqualToAnchor:dailyTaskRow.trailingAnchor constant:-18], [dailyTaskSwitch.centerYAnchor constraintEqualToAnchor:dailyTaskRow.centerYAnchor],
+        [nightSwitch.trailingAnchor constraintEqualToAnchor:nightRow.trailingAnchor constant:-18], [nightSwitch.centerYAnchor constraintEqualToAnchor:nightRow.centerYAnchor],
+        [shutdownSwitch.trailingAnchor constraintEqualToAnchor:shutdownRow.trailingAnchor constant:-18], [shutdownSwitch.centerYAnchor constraintEqualToAnchor:shutdownRow.centerYAnchor],
         [captureSwitch.trailingAnchor constraintEqualToAnchor:captureRow.trailingAnchor constant:-18], [captureSwitch.centerYAnchor constraintEqualToAnchor:captureRow.centerYAnchor],
         
         [loveTreeSwitch.trailingAnchor constraintEqualToAnchor:loveTree.trailingAnchor constant:-18], [loveTreeSwitch.centerYAnchor constraintEqualToAnchor:loveTree.centerYAnchor],
@@ -3134,6 +3440,19 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [ecoLifeSwitch.trailingAnchor constraintEqualToAnchor:ecoLife.trailingAnchor constant:-18], [ecoLifeSwitch.centerYAnchor constraintEqualToAnchor:ecoLife.centerYAnchor],
     ]];
     afTintSwitches(contentView);
+    [self setupSettingsCardInteractions];
+    [self updateSettingsTopTip];
+}
+
+- (void)setupSettingsCardInteractions {
+    for (UIView *sub in self.settingsContentView.subviews) {
+        if (![sub isKindOfClass:UIView.class]) continue;
+        if (!sub.accessibilityIdentifier.length) continue;
+        UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleSettingsCardPress:)];
+        lp.minimumPressDuration = 0.42;
+        lp.allowableMovement = 30;
+        [sub addGestureRecognizer:lp];
+    }
 }
 
 - (UIButton *)settingsButtonWithTitle:(NSString *)title detail:(NSString *)detail icon:(NSString *)icon action:(SEL)action showChevron:(BOOL)showChevron {
@@ -3141,6 +3460,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     afGlassCard(button, 18);
     button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
     button.translatesAutoresizingMaskIntoConstraints = NO;
+    button.accessibilityIdentifier = title;
+    button.accessibilityLabel = [NSString stringWithFormat:@"%@：%@", title, detail ?: @""];
     if (action) [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
 
     UIView *iconBadge = [[UIView alloc] init];
@@ -3163,6 +3484,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     titleLabel.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightSemibold];
     titleLabel.textColor = afInkColor();
     titleLabel.userInteractionEnabled = NO;
+    titleLabel.tag = 1004;
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *detailLabel = [[UILabel alloc] init];
@@ -3210,17 +3532,26 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [super viewWillAppear:animated];
     NSString *quietDesc = [AntForestManager.sharedInstance quietWindowsDescription];
     if (self.quietTipLabel) {
-        self.quietTipLabel.text = [NSString stringWithFormat:@"能量优先静默期（可自定义）：每日 %@ 暂停所有日常任务，全力优先收取能量；其余时段按设定时刻自动执行。", quietDesc];
+        self.quietTipLabel.text = [NSString stringWithFormat:@"能量优先静默期（共三段可开关）：每日 %@ 暂停任务域，优先收取能量；其余时段按设定时刻自动执行。点击卡片查看使用说明。", quietDesc];
     }
     if (self.quietWindowButton) {
         UILabel *detailLabel = (UILabel *)[self.quietWindowButton viewWithTag:1002];
         if (detailLabel) {
-            detailLabel.text = [NSString stringWithFormat:@"当前 %@；点击自定义两段起止时刻，留空即停用", quietDesc];
+            detailLabel.text = [NSString stringWithFormat:@"当前 %@；点击自定义三段起止时刻与开关，留空即停用", quietDesc];
         }
     }
     [self updateLoveTreeButtonDetail];
     [self updateVillageStallHoursDetail];
     [self updateRiskCooldownButtonAppearance];
+    [self updateSettingsTopTip];
+    [self updateShutdownRowDetail];
+    if (self.dailyTasksSwitch) self.dailyTasksSwitch.on = AntForestManager.sharedInstance.enableDailyTasks;
+    if (self.lateNightSwitch) self.lateNightSwitch.on = AntForestManager.sharedInstance.enableLateNightThrottle;
+    if (self.shutdownSwitch) self.shutdownSwitch.on = AntForestManager.sharedInstance.enableScheduledGlobalShutdown;
+    if (self.logLimitRowButton) {
+        UILabel *detailLabel = (UILabel *)[self.logLimitRowButton viewWithTag:1002];
+        if (detailLabel) detailLabel.text = [NSString stringWithFormat:@"当前保留 %ld 条运行日志（可选 100–1000 条）", (long)AntForestManager.sharedInstance.logRetentionLimit];
+    }
     if (self.rainGrantButton) {
         UILabel *detailLabel = (UILabel *)[self.rainGrantButton viewWithTag:1002];
         if (detailLabel) {
@@ -3241,7 +3572,297 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         }
     }
 }
-- (void)showQuietWindows { [self.navigationController pushViewController:[[AntForestQuietWindowPanel alloc] init] animated:YES]; }
+- (void)handleTopTipTapped {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    if (!mgr.enableDailyTasks) {
+        mgr.enableDailyTasks = YES;
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"enableDailyTasks"];
+        [NSUserDefaults.standardUserDefaults synchronize];
+        if (self.dailyTasksSwitch) self.dailyTasksSwitch.on = YES;
+        [mgr recordStage:@"任务总闸 · 已开启（12 项日常任务恢复按各开关运行）"];
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"AFDailyTasksChanged" object:nil];
+        [self updateSettingsTopTip];
+        afShowToast(@"任务总闸已开启");
+        return;
+    }
+    afPushCard(self, [[AntForestHelpPanel alloc] init]);
+}
+
+- (void)updateSettingsTopTip {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    UIView *card = self.tipCardView;
+    if (!card) return;
+    UIImageView *icon = (UIImageView *)[card viewWithTag:1009];
+    BOOL gateOff = !mgr.enableDailyTasks;
+    if (gateOff) {
+        card.backgroundColor = [UIColor colorWithRed:1.0 green:0.58 blue:0.0 alpha:0.18];
+        icon.tintColor = UIColor.systemOrangeColor;
+        self.quietTipLabel.textColor = UIColor.systemOrangeColor;
+        self.quietTipLabel.text = @"任务总闸已关闭，下方 12 项任务开关暂不生效 · 点此开启";
+        card.accessibilityLabel = @"任务总闸：点击直接开启 12 项日常任务。";
+    } else {
+        card.backgroundColor = afAlpha(afAccentGreen(), 0.13);
+        icon.tintColor = afDeepTeal();
+        self.quietTipLabel.textColor = afInkColor();
+        self.quietTipLabel.text = [NSString stringWithFormat:@"能量优先静默期（共三段可开关）：每日 %@ 暂停任务域，优先收取能量；其余时段按设定时刻自动执行。点击卡片查看使用说明。", [mgr quietWindowsDescription]];
+        card.accessibilityLabel = @"顶部提示卡：当前任务总闸已开启。点击打开使用说明。任务类开关需任务总闸与全局自动化开启，且不在静默时段内才生效。";
+    }
+}
+
+- (void)toggleDailyTasks:(UISwitch *)sender {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    mgr.enableDailyTasks = sender.on;
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableDailyTasks"];
+    [NSUserDefaults.standardUserDefaults synchronize];
+    [mgr recordStage:[NSString stringWithFormat:@"任务总闸 · 已%@", sender.on ? @"开启" : @"关闭"]];
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"AFDailyTasksChanged" object:nil];
+    [self updateSettingsTopTip];
+    afShowToast(sender.on ? @"任务总闸已开启" : @"任务总闸已关闭，12 项任务暂停");
+}
+
+- (void)toggleLateNightThrottle:(UISwitch *)sender {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    mgr.enableLateNightThrottle = sender.on;
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableLateNightThrottle"];
+    [NSUserDefaults.standardUserDefaults synchronize];
+    [mgr recordStage:[NSString stringWithFormat:@"设置 · 夜间降频已%@", sender.on ? @"开启" : @"关闭"]];
+    afShowToast(sender.on ? @"夜间降频已开启" : @"夜间降频已关闭");
+}
+
+- (void)toggleScheduledGlobalShutdown:(UISwitch *)sender {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    mgr.enableScheduledGlobalShutdown = sender.on;
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableScheduledGlobalShutdown"];
+    [NSUserDefaults.standardUserDefaults synchronize];
+    if (sender.on) [mgr startScheduledGlobalShutdownTimer];
+    [mgr recordStage:[NSString stringWithFormat:@"定时关闭 · 用户已%@（每日 %@）", sender.on ? @"开启" : @"关闭", mgr.scheduledGlobalShutdownTime ?: @"23:00"]];
+    [self updateShutdownRowDetail];
+    afShowToast(sender.on ? [NSString stringWithFormat:@"定时关闭已开启（每日 %@）", mgr.scheduledGlobalShutdownTime ?: @"23:00"] : @"定时关闭已关闭");
+}
+
+- (void)updateShutdownRowDetail {
+    if (!self.shutdownRowButton) return;
+    UILabel *detailLabel = (UILabel *)[self.shutdownRowButton viewWithTag:1002];
+    if (detailLabel) detailLabel.text = [AntForestManager.sharedInstance scheduledGlobalShutdownStatusText];
+}
+
+- (void)showScheduledShutdownTimePicker {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    afPresentTimePicker(self, @"定时关闭全局自动化", mgr.scheduledGlobalShutdownTime ?: @"23:00", ^(NSString *newTime) {
+        mgr.scheduledGlobalShutdownTime = newTime;
+        [NSUserDefaults.standardUserDefaults setObject:newTime forKey:@"scheduledGlobalShutdownTime"];
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"lastScheduledGlobalShutdownDay"];
+        [NSUserDefaults.standardUserDefaults synchronize];
+        [mgr startScheduledGlobalShutdownTimer];
+        [mgr recordStage:[NSString stringWithFormat:@"定时关闭 · 时间已修改为 %@", newTime]];
+        [self updateShutdownRowDetail];
+        afShowToast([NSString stringWithFormat:@"已设置每日 %@ 自动关闭", newTime]);
+    });
+}
+
+- (void)showManorSettings { afPushCard(self, [[AntForestManorSettingsPanel alloc] init]); }
+- (void)showReviveSettings { afPushCard(self, [[AntForestReviveSettingsPanel alloc] init]); }
+- (void)showKeepAliveCenter { afPushCard(self, [[AFKeepAliveCenterPanel alloc] init]); }
+- (void)showHelp { afPushCard(self, [[AntForestHelpPanel alloc] init]); }
+- (void)showManualPanel { afPushCard(self, [[AntForestManualPanel alloc] init]); }
+
+- (void)exportRiskCooldown {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    NSString *text = [mgr riskCooldownExportText];
+    afCopyTextWithToast(text, @"风控冷却信息已复制");
+    [mgr recordStage:@"风控 · 已导出冷却状态排查文本到剪贴板"];
+}
+
+- (void)showClearFriendCacheConfirm {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"清空当前账号好友缓存？"
+                                                                   message:@"会清空当前账号保存的好友昵称、能量球、排行榜缓存，以及浇水/能量雨好友勾选名单；浇水次数记录与今日统计保留。"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"清空当前账号缓存" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
+        [AntForestManager.sharedInstance clearCurrentAccountFriendCache];
+        afShowToast(@"已清空当前账号好友缓存");
+        [weakSelf.view setNeedsLayout];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)showLogRetentionPicker {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    NSArray<NSNumber *> *limits = @[@100, @200, @300, @500, @1000];
+    NSMutableArray<NSString *> *options = [NSMutableArray array];
+    NSInteger currentIdx = 1;
+    for (NSInteger i = 0; i < (NSInteger)limits.count; i++) {
+        NSInteger v = [limits[i] integerValue];
+        [options addObject:[NSString stringWithFormat:@"保留 %ld 条", (long)v]];
+        if (v == mgr.logRetentionLimit) currentIdx = i;
+    }
+    __weak typeof(self) weakSelf = self;
+    afPresentChoiceSheet(self, self.logLimitRowButton, @"日志保留上限", @"超过上限时自动移除最早的日志；不影响今日/累计统计。", options, currentIdx, ^(NSInteger index) {
+        if (index < 0 || index >= (NSInteger)limits.count) return;
+        NSInteger limit = [limits[index] integerValue];
+        mgr.logRetentionLimit = limit;
+        [NSUserDefaults.standardUserDefaults setInteger:limit forKey:@"logRetentionLimit"];
+        [NSUserDefaults.standardUserDefaults synchronize];
+        while (mgr.logRecord.count > (NSUInteger)limit) [mgr.logRecord removeObjectAtIndex:0];
+        if (weakSelf.logLimitRowButton) {
+            UILabel *detailLabel = (UILabel *)[weakSelf.logLimitRowButton viewWithTag:1002];
+            if (detailLabel) detailLabel.text = [NSString stringWithFormat:@"当前保留 %ld 条运行日志（可选 100–1000 条）", (long)limit];
+        }
+        [mgr recordStage:[NSString stringWithFormat:@"日志 · 保留上限已设为 %ld 条", (long)limit]];
+        afShowToast([NSString stringWithFormat:@"日志上限已设为 %ld 条", (long)limit]);
+    });
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (!self.settingsContentView || self.settingsOrderInitialized) return;
+    if (self.settingsContentView.bounds.size.height <= 1) return;
+    NSMutableArray<UIView *> *cards = [NSMutableArray array];
+    for (UIView *sub in self.settingsContentView.subviews) {
+        if (sub.accessibilityIdentifier.length > 0) [cards addObject:sub];
+    }
+    if (!cards.count) return;
+    [cards sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
+        if (a.frame.origin.y < b.frame.origin.y) return NSOrderedAscending;
+        if (a.frame.origin.y > b.frame.origin.y) return NSOrderedDescending;
+        return NSOrderedSame;
+    }];
+    self.settingsCards = cards;
+    self.settingsOrderInitialized = YES;
+    NSArray<NSString *> *saved = [[NSUserDefaults standardUserDefaults] arrayForKey:@"AFSettingsOrderKeys"];
+    if (saved.count) {
+        NSMutableArray<UIView *> *ordered = [cards mutableCopy];
+        [ordered sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
+            NSUInteger ia = [saved indexOfObject:a.accessibilityIdentifier];
+            NSUInteger ib = [saved indexOfObject:b.accessibilityIdentifier];
+            if (ia == NSNotFound) ia = 100000;
+            if (ib == NSNotFound) ib = 100000;
+            if (ia < ib) return NSOrderedAscending;
+            if (ia > ib) return NSOrderedDescending;
+            return NSOrderedSame;
+        }];
+        self.settingsCards = ordered;
+        [self rebuildSettingsOrderConstraintsAnimated:NO];
+    }
+}
+
+- (void)rebuildSettingsOrderConstraintsAnimated:(BOOL)animated {
+    if (!self.settingsContentView || !self.settingsCards.count) return;
+    NSMutableArray<NSLayoutConstraint *> *toRemove = [NSMutableArray array];
+    for (NSLayoutConstraint *c in self.settingsContentView.constraints) {
+        UIView *first = [c.firstItem isKindOfClass:UIView.class] ? (UIView *)c.firstItem : nil;
+        if (!first || ![self.settingsCards containsObject:first]) continue;
+        if (c.firstAttribute == NSLayoutAttributeTop) [toRemove addObject:c];
+        else if (c.firstAttribute == NSLayoutAttributeBottom && c.secondItem == self.settingsContentView) [toRemove addObject:c];
+    }
+    [NSLayoutConstraint deactivateConstraints:toRemove];
+    [self.settingsContentView removeConstraints:toRemove];
+    NSMutableArray<NSLayoutConstraint *> *newCons = [NSMutableArray array];
+    UIView *prev = nil;
+    for (UIView *card in self.settingsCards) {
+        CGFloat topConst = prev ? 12 : 14;
+        NSLayoutConstraint *top = [card.topAnchor constraintEqualToAnchor:(prev ? prev.bottomAnchor : self.settingsContentView.topAnchor) constant:topConst];
+        [newCons addObject:top];
+        prev = card;
+    }
+    if (prev) [newCons addObject:[prev.bottomAnchor constraintEqualToAnchor:self.settingsContentView.bottomAnchor constant:-24]];
+    [NSLayoutConstraint activateConstraints:newCons];
+    if (animated) {
+        [UIView animateWithDuration:0.2 animations:^{ [self.settingsContentView layoutIfNeeded]; }];
+    } else {
+        [self.settingsContentView layoutIfNeeded];
+    }
+}
+
+- (void)saveSettingsCardOrder {
+    NSMutableArray<NSString *> *keys = [NSMutableArray array];
+    for (UIView *card in self.settingsCards) {
+        if (card.accessibilityIdentifier.length) [keys addObject:card.accessibilityIdentifier];
+    }
+    [[NSUserDefaults standardUserDefaults] setObject:keys forKey:@"AFSettingsOrderKeys"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+- (void)handleSettingsCardPress:(UILongPressGestureRecognizer *)gesture {
+    UIView *card = gesture.view;
+    if (!card) return;
+    CGPoint loc = [gesture locationInView:self.settingsContentView];
+    if (gesture.state == UIGestureRecognizerStateBegan) {
+        self.draggingCard = card;
+        self.dragMoved = NO;
+        self.dragStartPoint = loc;
+        [self.settingsContentView bringSubviewToFront:card];
+        [UIView animateWithDuration:0.15 animations:^{
+            card.transform = CGAffineTransformMakeScale(1.025, 1.025);
+            card.layer.shadowOpacity = 0.22;
+            card.layer.shadowRadius = 18;
+        }];
+        return;
+    }
+    if (!self.draggingCard) return;
+    if (gesture.state == UIGestureRecognizerStateChanged) {
+        CGFloat dx = loc.x - self.dragStartPoint.x;
+        CGFloat dy = loc.y - self.dragStartPoint.y;
+        if (fabs(dx) + fabs(dy) > 10.0) self.dragMoved = YES;
+        if (!self.dragMoved) return;
+        UIScrollView *sv = self.settingsScrollView;
+        CGFloat scrollY = sv.contentOffset.y;
+        CGFloat viewH = sv.bounds.size.height;
+        if (loc.y < scrollY + 80) {
+            CGFloat newY = MAX(0, scrollY - 16);
+            [sv setContentOffset:CGPointMake(0, newY) animated:NO];
+        } else if (loc.y > scrollY + viewH - 100) {
+            CGFloat maxY = MAX(0, sv.contentSize.height - viewH);
+            CGFloat newY = MIN(maxY, scrollY + 16);
+            [sv setContentOffset:CGPointMake(0, newY) animated:NO];
+        }
+        NSInteger currentIdx = (NSInteger)[self.settingsCards indexOfObject:self.draggingCard];
+        NSInteger targetIdx = currentIdx;
+        for (NSInteger i = 0; i < (NSInteger)self.settingsCards.count; i++) {
+            UIView *cand = self.settingsCards[i];
+            if (cand == self.draggingCard) continue;
+            if (loc.y >= CGRectGetMinY(cand.frame) - 6 && loc.y <= CGRectGetMaxY(cand.frame) + 6) {
+                targetIdx = i;
+                break;
+            }
+        }
+        if (targetIdx != currentIdx && targetIdx >= 0 && targetIdx < (NSInteger)self.settingsCards.count) {
+            UIView *moving = self.draggingCard;
+            [self.settingsCards removeObjectAtIndex:currentIdx];
+            [self.settingsCards insertObject:moving atIndex:targetIdx];
+            [self rebuildSettingsOrderConstraintsAnimated:YES];
+        }
+        return;
+    }
+    if (gesture.state == UIGestureRecognizerStateEnded || gesture.state == UIGestureRecognizerStateCancelled || gesture.state == UIGestureRecognizerStateFailed) {
+        UIView *ending = self.draggingCard;
+        self.draggingCard = nil;
+        [UIView animateWithDuration:0.18 animations:^{
+            ending.transform = CGAffineTransformIdentity;
+            ending.layer.shadowOpacity = 0.10;
+            ending.layer.shadowRadius = 14;
+        }];
+        if (self.dragMoved) {
+            [self saveSettingsCardOrder];
+            afShowToast(@"卡片顺序已保存");
+        } else {
+            [self showExplanationForSettingsCard:ending];
+        }
+    }
+}
+
+- (void)showExplanationForSettingsCard:(UIView *)card {
+    NSString *title = card.accessibilityIdentifier.length ? card.accessibilityIdentifier : @"卡片说明";
+    NSString *body = card.accessibilityLabel.length ? card.accessibilityLabel : @"长按卡片可拖动排序，松手自动保存顺序。";
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"说明 · %@", title]
+                                                                   message:[NSString stringWithFormat:@"%@\n\n提示：长按卡片拖动可调整顺序（靠近上下边缘自动滚动），松手自动保存。", body]
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)showQuietWindows { afPushCard(self, [[AntForestQuietWindowPanel alloc] init]); }
 - (void)updateLoveTreeButtonDetail {
     if (!self.loveTreeButton) return;
     UILabel *detailLabel = (UILabel *)[self.loveTreeButton viewWithTag:1002];
@@ -3291,10 +3912,10 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     }
     [self presentViewController:sheet animated:YES completion:nil];
 }
-- (void)showSchedule { [self.navigationController pushViewController:[[AntForestSchedulePanel alloc] init] animated:YES]; }
-- (void)showStepSimulator { [self.navigationController pushViewController:[[AntForestStepSimulatorPanel alloc] init] animated:YES]; }
-- (void)showWater { [self.navigationController pushViewController:[[AntForestWaterPanel alloc] init] animated:YES]; }
-- (void)showRainGrant { [self.navigationController pushViewController:[[AntForestRainGrantPanel alloc] init] animated:YES]; }
+- (void)showSchedule { afPushCard(self, [[AntForestSchedulePanel alloc] init]); }
+- (void)showStepSimulator { afPushCard(self, [[AntForestStepSimulatorPanel alloc] init]); }
+- (void)showWater { afPushCard(self, [[AntForestWaterPanel alloc] init]); }
+- (void)showRainGrant { afPushCard(self, [[AntForestRainGrantPanel alloc] init]); }
 - (void)toggleRPCCapture:(UISwitch *)sender {
     sRPCCaptureEnabled = sender.on;
     [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:kRPCCaptureDefaultsKey];
@@ -3302,8 +3923,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         ? @"抓包 · 已开启，之后每条请求和回包都会记进「查看抓包记录」（最多 600 条）"
         : @"抓包 · 已关闭"];
 }
-- (void)showRPCCapture { [self.navigationController pushViewController:[[AFRPCCapturePanel alloc] init] animated:YES]; }
-- (void)showManorHire { [self.navigationController pushViewController:[[AntForestManorHirePanel alloc] init] animated:YES]; }
+- (void)showRPCCapture { afPushCard(self, [[AFRPCCapturePanel alloc] init]); }
+- (void)showManorHire { afPushCard(self, [[AntForestManorHirePanel alloc] init]); }
 - (void)updateRewardButtonDetail {
     if (!self.rewardButton) return;
     UILabel *detailLabel = (UILabel *)[self.rewardButton viewWithTag:1002];
@@ -3446,8 +4067,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [self presentViewController:sheet animated:YES completion:nil];
 }
 - (void)showChangelog {
-    AntForestChangelogPanel *panel = [[AntForestChangelogPanel alloc] init];
-    [self.navigationController pushViewController:panel animated:YES];
+    afPushCard(self, [[AntForestChangelogPanel alloc] init]);
 }
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
 
@@ -3501,7 +4121,14 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     afThemeApply(self);
     self.switchesExpanded = NO;
     self.selectedCategory = 0;
+    self.highlightKeys = [NSMutableSet set];
+    self.shutdownTimeButtons = [NSMutableArray array];
+    self.lastSeenLogCount = 0;
+    self.unreadCount = 0;
 
+    if (!self.switchCard && !self.tableView) {
+        self.view.backgroundColor = [UIColor clearColor];
+    }
     UIView *grabber = [[UIView alloc] init];
     grabber.backgroundColor = afAlpha(afMutedColor(), 0.35);
     grabber.layer.cornerRadius = 2.5;
@@ -3772,8 +4399,9 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     }
     self.categoryButtons = catBtns;
 
-    // 中部垂直容器（胶囊 + 可折叠开关卡 + 6 分类卡片），折叠展开自动流畅挤压列表
-    UIStackView *middleStack = [[UIStackView alloc] initWithArrangedSubviews:@[toggleCapsule, card, categoryBar]];
+    UIStackView *quickBar = [self buildQuickSwitchBar];
+    // 中部垂直容器（四列快捷开关 + 胶囊 + 可折叠开关卡 + 6 分类卡片）
+    UIStackView *middleStack = [[UIStackView alloc] initWithArrangedSubviews:@[quickBar, toggleCapsule, card, categoryBar]];
     middleStack.axis = UILayoutConstraintAxisVertical;
     middleStack.spacing = 10;
     middleStack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3781,6 +4409,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     // 7. 序号 + 彩色图标日志列表
     self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.tableView.dataSource = self;
+    self.tableView.delegate = self;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight = 52;
     self.tableView.backgroundColor = [UIColor clearColor];
@@ -3788,6 +4417,23 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     self.tableView.backgroundColor = [UIColor clearColor];
     self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
 
+    UIButton *powerButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIImage *powerImg = [UIImage systemImageNamed:@"power" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightBold]];
+    [powerButton setImage:powerImg forState:UIControlStateNormal];
+    powerButton.tintColor = UIColor.whiteColor;
+    powerButton.backgroundColor = afAccentGreen();
+    powerButton.layer.cornerRadius = 18;
+    powerButton.layer.borderWidth = 1.5;
+    powerButton.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.9].CGColor;
+    powerButton.layer.shadowColor = afThemeCGColor(0x1E5670, 1.0);
+    powerButton.layer.shadowOpacity = 0.18;
+    powerButton.layer.shadowRadius = 8;
+    powerButton.layer.shadowOffset = CGSizeMake(0, 3);
+    powerButton.accessibilityLabel = @"全局自动化总开关";
+    powerButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [powerButton addTarget:self action:@selector(toggleGlobalAutomation) forControlEvents:UIControlEventTouchUpInside];
+    self.globalPowerButton = powerButton;
+    [self.view addSubview:powerButton];
     [self.view addSubview:grabber];
     [self.view addSubview:statsCard];
     [self.view addSubview:leftStats];
@@ -3795,6 +4441,21 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     [self.view addSubview:versionButton];
     [self.view addSubview:middleStack];
     [self.view addSubview:self.tableView];
+    UIButton *returnTop = [UIButton buttonWithType:UIButtonTypeSystem];
+    returnTop.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.92];
+    returnTop.layer.cornerRadius = 16;
+    returnTop.layer.borderWidth = 1;
+    returnTop.layer.borderColor = afAlpha(afAccentGreen(), 0.5).CGColor;
+    returnTop.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    [returnTop setTitleColor:afDeepTeal() forState:UIControlStateNormal];
+    [returnTop setTitle:@"返回最新" forState:UIControlStateNormal];
+    returnTop.hidden = YES;
+    returnTop.translatesAutoresizingMaskIntoConstraints = NO;
+    [returnTop addTarget:self action:@selector(returnToLatestLogs) forControlEvents:UIControlEventTouchUpInside];
+    self.returnTopButton = returnTop;
+    [self.view addSubview:returnTop];
+    UIView *bottomBar = [self buildBottomQuickBar];
+    [self.view addSubview:bottomBar];
 
     [NSLayoutConstraint activateConstraints:@[
         [grabber.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:8],
@@ -3806,8 +4467,12 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
         [statsCard.bottomAnchor constraintEqualToAnchor:leftStats.bottomAnchor constant:6],
         [statsCard.leadingAnchor constraintEqualToAnchor:leftStats.leadingAnchor constant:-8],
         [statsCard.trailingAnchor constraintEqualToAnchor:leftStats.trailingAnchor constant:8],
+        [powerButton.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
+        [powerButton.centerYAnchor constraintEqualToAnchor:leftStats.centerYAnchor],
+        [powerButton.widthAnchor constraintEqualToConstant:36],
+        [powerButton.heightAnchor constraintEqualToConstant:36],
         [leftStats.topAnchor constraintEqualToAnchor:grabber.bottomAnchor constant:12],
-        [leftStats.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
+        [leftStats.leadingAnchor constraintEqualToAnchor:powerButton.trailingAnchor constant:8],
         [leftStats.trailingAnchor constraintLessThanOrEqualToAnchor:rightButtons.leadingAnchor constant:-8],
 
         [rightButtons.centerYAnchor constraintEqualToAnchor:leftStats.centerYAnchor],
@@ -3820,17 +4485,30 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
         [middleStack.topAnchor constraintEqualToAnchor:versionButton.bottomAnchor constant:8],
         [middleStack.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14],
         [middleStack.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
+        [quickBar.heightAnchor constraintEqualToConstant:62],
         [categoryBar.heightAnchor constraintEqualToConstant:62],
 
         [self.tableView.topAnchor constraintEqualToAnchor:middleStack.bottomAnchor constant:10],
         [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:6],
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-10],
-        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-4],
+        [self.tableView.bottomAnchor constraintEqualToAnchor:bottomBar.topAnchor constant:-4],
+        [bottomBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14],
+        [bottomBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
+        [bottomBar.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-4],
+        [bottomBar.heightAnchor constraintEqualToConstant:44],
+        [returnTop.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
+        [returnTop.topAnchor constraintEqualToAnchor:self.tableView.topAnchor constant:4],
+        [returnTop.heightAnchor constraintEqualToConstant:32],
+        [returnTop.widthAnchor constraintGreaterThanOrEqualToConstant:96],
     ]];
 
     [self updateCategorySelectionStyles];
     afTintSwitches(self.view);
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onLogUpdated) name:@"LogUpdated" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onQuickStateChanged) name:@"AFGlobalAutomationChanged" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onQuickStateChanged) name:@"AFDailyTasksChanged" object:nil];
+    [self syncQuickSwitchStates];
+    [self updateGlobalAutomationButton];
     [self refresh];
 }
 
@@ -3877,6 +4555,9 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     btn.layer.shadowRadius = 10;
     btn.layer.shadowOffset = CGSizeMake(0, 4);
     [btn addTarget:self action:@selector(onCategoryTapped:) forControlEvents:UIControlEventTouchUpInside];
+    UILongPressGestureRecognizer *catLongPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onCategoryLongPress:)];
+    catLongPress.minimumPressDuration = 0.45;
+    [btn addGestureRecognizer:catLongPress];
 
     UIView *iconBg = [[UIView alloc] init];
     iconBg.backgroundColor = [color colorWithAlphaComponent:0.13];
@@ -4065,8 +4746,51 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     } else {
         self.totalLabel.text = [NSString stringWithFormat:@"累计：%ldg", (long)manager.totalCollectedEnergy];
     }
+    NSArray *logs = manager.logRecord;
+    NSInteger currentCount = (NSInteger)logs.count;
+    NSString *topRaw = currentCount > 0 ? [logs.lastObject isKindOfClass:NSString.class] ? logs.lastObject : [logs.lastObject description] : nil;
+    BOOL atTop = self.tableView.contentOffset.y <= 10.0;
+    if (self.lastTopLogRaw && topRaw && ![self.lastTopLogRaw isEqualToString:topRaw]) {
+        NSInteger added = 1;
+        for (NSInteger i = currentCount - 1; i >= 0; i--) {
+            NSString *r = [logs[i] isKindOfClass:NSString.class] ? logs[i] : [logs[i] description];
+            if ([r isEqualToString:self.lastTopLogRaw]) { added = currentCount - 1 - i; break; }
+        }
+        if (added < 1) added = 1;
+        if (added > currentCount) added = currentCount;
+        for (NSInteger i = currentCount - added; i < currentCount; i++) {
+            if (i < 0) continue;
+            NSString *r = [logs[i] isKindOfClass:NSString.class] ? logs[i] : [logs[i] description];
+            [self.highlightKeys addObject:[NSString stringWithFormat:@"%ld|%@", (long)(i + 1), r ?: @""]];
+        }
+        self.highlightGeneration++;
+        NSInteger gen = self.highlightGeneration;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (self.highlightGeneration == gen) {
+                [self.highlightKeys removeAllObjects];
+                [self.tableView reloadData];
+            }
+        });
+        if (atTop) {
+            self.lastSeenLogCount = currentCount;
+            self.unreadCount = 0;
+        } else {
+            self.unreadCount += added;
+        }
+    } else if (currentCount < self.lastSeenLogCount) {
+        self.lastSeenLogCount = currentCount;
+        self.unreadCount = 0;
+    }
+    self.lastTopLogRaw = topRaw;
+    if (atTop) {
+        self.lastSeenLogCount = currentCount;
+        if (self.unreadCount > 0) self.unreadCount = 0;
+    }
     [self rebuildFilteredEntries];
     [self.tableView reloadData];
+    [self updateReturnTopButton];
+    [self syncQuickSwitchStates];
+    [self updateGlobalAutomationButton];
 }
 
 - (void)toggleAutoCollect:(UISwitch *)sender {
@@ -4084,6 +4808,8 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
         [manager.scheduledCollectTimer invalidate];
         manager.scheduledCollectTimer = nil;
     }
+    [self syncQuickSwitchStates];
+    [self updateGlobalAutomationButton];
 }
 
 - (void)toggleSelfCollect:(UISwitch *)sender {
@@ -4121,6 +4847,8 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableBackgroundLoop"];
     [manager recordStage:[NSString stringWithFormat:@"收取 · 后台循环已%@", sender.on ? @"开启" : @"关闭"]];
     if (sender.on && manager.enableAutoCollect) [manager startAutoCollectTimerWithInterval:manager.collectInterval ?: 300]; else [manager stopAutoCollectTimer];
+    [self syncQuickSwitchStates];
+    [self updateGlobalAutomationButton];
 }
 
 - (void)toggleScheduledCollect:(UISwitch *)sender {
@@ -4139,36 +4867,137 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
 }
 
 - (void)clearLogs {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"清理选项" message:@"请选择您需要执行的清理操作：" preferredStyle:UIAlertControllerStyleActionSheet];
-    
-    [alert addAction:[UIAlertAction actionWithTitle:@"仅清空运行日志（保留今日/累计克数）" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        AntForestManager *manager = [AntForestManager sharedInstance];
-        [manager.logRecord removeAllObjects];
-        [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"logRecord"];
-        [manager clearProbeLogs];
-        [self refresh];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"清空管理" message:@"选择清理操作；运行日志与统计克数互不影响。" preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"仅清空运行日志（保留今日/累计克数）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        [weakSelf clearRunningLogsOnly];
     }]];
-    
-    [alert addAction:[UIAlertAction actionWithTitle:@"清空日志并重置能量统计克数" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
+    [alert addAction:[UIAlertAction actionWithTitle:@"仅清空今日/累计统计（保留日志）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        [weakSelf clearStatsOnly];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"清空日志并重置能量统计克数" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
         AntForestManager *manager = [AntForestManager sharedInstance];
         [manager.logRecord removeAllObjects];
         [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"logRecord"];
-        [manager clearProbeLogs];
         manager.todayCollectedEnergy = 0;
         manager.totalCollectedEnergy = 0;
         [[NSUserDefaults standardUserDefaults] setInteger:0 forKey:@"todayCollectedEnergy"];
         [[NSUserDefaults standardUserDefaults] setInteger:0 forKey:@"totalCollectedEnergy"];
-        [self refresh];
+        [[NSUserDefaults standardUserDefaults] synchronize];
+        [weakSelf resetLogReadingState];
+        [weakSelf refresh];
+        [manager recordStage:@"日志 · 已清空全部运行日志并重置能量统计"];
+        afShowToast(@"日志与统计已清空");
     }]];
-    
+    [alert addAction:[UIAlertAction actionWithTitle:@"按分类清理日志…" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        [weakSelf showClearCategorySheet];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"清空抓包探针记录" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        [[AntForestManager sharedInstance] clearProbeLogs];
+        afShowToast(@"抓包探针记录已清空");
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"设置日志保留条数…" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        [weakSelf showLogRetentionPicker];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"刷新当前 H5 页面" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        [[AntForestManager sharedInstance] notifyActiveH5PageToRefresh];
+        [[AntForestManager sharedInstance] recordStage:@"日志 · 已手动刷新当前 H5 页面"];
+        afShowToast(@"已通知当前 H5 页面刷新");
+    }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    
     if (alert.popoverPresentationController) {
         alert.popoverPresentationController.sourceView = self.view;
         alert.popoverPresentationController.sourceRect = CGRectMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2, 1, 1);
     }
-    
     [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)resetLogReadingState {
+    self.lastTopLogRaw = nil;
+    self.lastSeenLogCount = 0;
+    self.unreadCount = 0;
+    self.highlightKeys = [NSMutableSet set];
+    self.highlightGeneration++;
+    [self updateReturnTopButton];
+}
+
+- (void)clearRunningLogsOnly {
+    AntForestManager *manager = [AntForestManager sharedInstance];
+    [manager.logRecord removeAllObjects];
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"logRecord"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    [self resetLogReadingState];
+    [manager notifyActiveH5PageToRefresh];
+    [self refresh];
+    [manager recordStage:@"日志 · 已清空运行日志（保留统计克数），并刷新当前 H5 页面"];
+    afShowToast(@"运行日志已清空，已刷新当前 H5 页面");
+}
+
+- (void)clearStatsOnly {
+    AntForestManager *manager = [AntForestManager sharedInstance];
+    manager.todayCollectedEnergy = 0;
+    manager.totalCollectedEnergy = 0;
+    [[NSUserDefaults standardUserDefaults] setInteger:0 forKey:@"todayCollectedEnergy"];
+    [[NSUserDefaults standardUserDefaults] setInteger:0 forKey:@"totalCollectedEnergy"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    [self refresh];
+    afShowToast(@"今日/累计统计已清零，日志保留");
+}
+
+- (void)showClearCategorySheet {
+    NSArray<NSString *> *names = @[@"森林", @"庄园", @"海洋", @"农场", @"任务", @"系统"];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"按分类清理日志" message:@"只会移除所选分类的历史日志条目。" preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (NSInteger i = 0; i < (NSInteger)names.count; i++) {
+        NSInteger cat = i + 1;
+        NSString *name = names[i];
+        [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"清理%@日志", name] style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
+            AntForestManager *manager = AntForestManager.sharedInstance;
+            NSMutableArray *kept = [NSMutableArray array];
+            for (id obj in manager.logRecord) {
+                NSString *raw = [obj isKindOfClass:NSString.class] ? obj : [obj description];
+                NSString *body = raw ?: @"";
+                NSRange nl = [body rangeOfString:@"\n"];
+                if (nl.location != NSNotFound) body = [body substringFromIndex:nl.location + 1];
+                if (afLogCategoryForText(body) != cat) [kept addObject:obj];
+            }
+            NSInteger removed = (NSInteger)manager.logRecord.count - (NSInteger)kept.count;
+            [manager.logRecord setArray:kept];
+            [weakSelf resetLogReadingState];
+            [weakSelf refresh];
+            [manager recordStage:[NSString stringWithFormat:@"日志 · 已按分类清理%@日志 %ld 条", name, (long)removed]];
+            afShowToast([NSString stringWithFormat:@"已清理%@日志 %ld 条", name, (long)removed]);
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    if (sheet.popoverPresentationController) {
+        sheet.popoverPresentationController.sourceView = self.view;
+        sheet.popoverPresentationController.sourceRect = CGRectMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2, 1, 1);
+    }
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)showLogRetentionPicker {
+    AntForestManager *manager = AntForestManager.sharedInstance;
+    NSArray<NSNumber *> *limits = @[@100, @200, @300, @500, @1000];
+    NSMutableArray<NSString *> *opts = [NSMutableArray array];
+    NSInteger cur = 1;
+    for (NSInteger i = 0; i < (NSInteger)limits.count; i++) {
+        [opts addObject:[NSString stringWithFormat:@"保留 %ld 条", (long)[limits[i] integerValue]]];
+        if ([limits[i] integerValue] == manager.logRetentionLimit) cur = i;
+    }
+    __weak typeof(self) weakSelf = self;
+    afPresentChoiceSheet(self, self.tableView, @"日志保留上限", @"超过上限时自动移除最早日志；不影响今日/累计统计。", opts, cur, ^(NSInteger index) {
+        NSInteger limit = [limits[index] integerValue];
+        manager.logRetentionLimit = limit;
+        [NSUserDefaults.standardUserDefaults setInteger:limit forKey:@"logRetentionLimit"];
+        [NSUserDefaults.standardUserDefaults synchronize];
+        while (manager.logRecord.count > (NSUInteger)limit) [manager.logRecord removeObjectAtIndex:0];
+        [weakSelf resetLogReadingState];
+        [weakSelf refresh];
+        [manager recordStage:[NSString stringWithFormat:@"日志 · 保留上限已设为 %ld 条", (long)limit]];
+        afShowToast([NSString stringWithFormat:@"日志上限已设为 %ld 条", (long)limit]);
+    });
 }
 
 - (void)copyDiagnosticLogs:(UIButton *)sender {
@@ -4197,6 +5026,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     
     UIPasteboard.generalPasteboard.string = fullOutput;
     [sender setImage:[UIImage systemImageNamed:@"checkmark"] forState:UIControlStateNormal];
+    afShowToast([NSString stringWithFormat:@"已复制当前日志与设置（%lu 条）", (unsigned long)records.count]);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [sender setImage:[UIImage systemImageNamed:@"doc.on.doc"] forState:UIControlStateNormal];
     });
@@ -4296,14 +5126,352 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     NSInteger cat = afLogCategoryForText(bodyStr);
     icon.image = afCategoryIcon(cat, 18);
     icon.tintColor = afCategoryColor(cat);
+    NSString *entryKey = [NSString stringWithFormat:@"%@|%@", entry[0], raw ?: @""];
+    BOOL isNewHighlight = [self.highlightKeys containsObject:entryKey];
+    cell.contentView.backgroundColor = isNewHighlight ? afAlpha(afAccentGreen(), 0.16) : UIColor.clearColor;
+    cell.contentView.layer.cornerRadius = 12;
+    cell.contentView.layer.masksToBounds = YES;
     return cell;
 }
 
 
 - (void)showChangelog {
-    AntForestChangelogPanel *panel = [[AntForestChangelogPanel alloc] init];
-    [self.navigationController pushViewController:panel animated:YES];
+    afPushCard(self, [[AntForestChangelogPanel alloc] init]);
 }
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self syncQuickSwitchStates];
+    [self updateGlobalAutomationButton];
+}
+
+- (UIView *)quickTileWithTitle:(NSString *)title icon:(NSString *)iconName switchTag:(NSInteger)swTag showTimeButton:(BOOL)showTimeButton {
+    UIView *tile = [[UIView alloc] init];
+    tile.tag = swTag;
+    tile.accessibilityIdentifier = title;
+    tile.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.72];
+    tile.layer.cornerRadius = 16;
+    tile.layer.borderWidth = 1;
+    tile.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.9].CGColor;
+    tile.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIImageView *icon = [[UIImageView alloc] initWithImage:afSymbolImage(iconName, @"circle.fill", 17, UIImageSymbolWeightSemibold)];
+    icon.tintColor = afDeepTeal();
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    icon.userInteractionEnabled = NO;
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    [icon.widthAnchor constraintEqualToConstant:18].active = YES;
+    [icon.heightAnchor constraintEqualToConstant:18].active = YES;
+
+    UILabel *label = [[UILabel alloc] init];
+    label.text = title;
+    label.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightSemibold];
+    label.textColor = afInkColor();
+    label.textAlignment = NSTextAlignmentCenter;
+    label.adjustsFontSizeToFitWidth = YES;
+    label.minimumScaleFactor = 0.8;
+    label.userInteractionEnabled = NO;
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UISwitch *sw = [[UISwitch alloc] init];
+    sw.tag = swTag;
+    sw.transform = CGAffineTransformMakeScale(0.62, 0.62);
+    afStyleSwitch(sw);
+    [sw addTarget:self action:@selector(onQuickSwitchChanged:) forControlEvents:UIControlEventValueChanged];
+    sw.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIStackView *col = nil;
+    if (showTimeButton) {
+        UIButton *timeBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+        timeBtn.tag = 1008;
+        timeBtn.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:9 weight:UIFontWeightSemibold];
+        [timeBtn setTitleColor:afMutedColor() forState:UIControlStateNormal];
+        NSString *t = AntForestManager.sharedInstance.scheduledGlobalShutdownTime ?: @"23:00";
+        [timeBtn setTitle:[NSString stringWithFormat:@"%@ ▾", t] forState:UIControlStateNormal];
+        [timeBtn addTarget:self action:@selector(showScheduledShutdownTimePicker) forControlEvents:UIControlEventTouchUpInside];
+        [self.shutdownTimeButtons addObject:timeBtn];
+        UIStackView *controls = [[UIStackView alloc] initWithArrangedSubviews:@[timeBtn, sw]];
+        controls.axis = UILayoutConstraintAxisHorizontal;
+        controls.alignment = UIStackViewAlignmentCenter;
+        controls.spacing = -2;
+        col = [[UIStackView alloc] initWithArrangedSubviews:@[icon, label, controls]];
+    } else {
+        col = [[UIStackView alloc] initWithArrangedSubviews:@[icon, label, sw]];
+    }
+    col.axis = UILayoutConstraintAxisVertical;
+    col.alignment = UIStackViewAlignmentCenter;
+    col.spacing = 0;
+    col.translatesAutoresizingMaskIntoConstraints = NO;
+    [tile addSubview:col];
+    [NSLayoutConstraint activateConstraints:@[
+        [col.centerXAnchor constraintEqualToAnchor:tile.centerXAnchor],
+        [col.topAnchor constraintEqualToAnchor:tile.topAnchor constant:4],
+        [col.bottomAnchor constraintLessThanOrEqualToAnchor:tile.bottomAnchor constant:-2],
+        [col.leadingAnchor constraintGreaterThanOrEqualToAnchor:tile.leadingAnchor constant:2],
+        [col.trailingAnchor constraintLessThanOrEqualToAnchor:tile.trailingAnchor constant:-2],
+    ]];
+    UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onQuickTileLongPress:)];
+    lp.minimumPressDuration = 0.4;
+    [tile addGestureRecognizer:lp];
+    return tile;
+}
+
+- (UIStackView *)buildQuickSwitchBar {
+    UIStackView *bar = [[UIStackView alloc] init];
+    bar.axis = UILayoutConstraintAxisHorizontal;
+    bar.distribution = UIStackViewDistributionFillEqually;
+    bar.spacing = 6;
+    bar.translatesAutoresizingMaskIntoConstraints = NO;
+    NSArray<NSString *> *titles = @[@"偷取能量", @"任务总闸", @"定时关闭", @"后台循环"];
+    NSArray<NSString *> *icons = @[@"hand.raised.fill", @"switch.2", @"power", @"clock.arrow.circlepath"];
+    NSMutableArray<UISwitch *> *switches = [NSMutableArray array];
+    for (NSInteger i = 0; i < 4; i++) {
+        UIView *tile = [self quickTileWithTitle:titles[i] icon:icons[i] switchTag:101 + i showTimeButton:(i == 2)];
+        [bar addArrangedSubview:tile];
+        UISwitch *sw = nil;
+        if (i != 2) {
+            // find switch in tile subtree
+            NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:tile];
+            while (queue.count) {
+                UIView *v = queue.firstObject; [queue removeObjectAtIndex:0];
+                if ([v isKindOfClass:UISwitch.class]) { sw = (UISwitch *)v; break; }
+                [queue addObjectsFromArray:v.subviews];
+            }
+        } else {
+            // shutdown column uses time button + tap on label? add small switch omitted; use switch kept as overlay not possible; add switch below via column?
+            NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:tile];
+            while (queue.count) {
+                UIView *v = queue.firstObject; [queue removeObjectAtIndex:0];
+                if ([v isKindOfClass:UISwitch.class]) { sw = (UISwitch *)v; break; }
+                [queue addObjectsFromArray:v.subviews];
+            }
+        }
+        if (sw) [switches addObject:sw];
+    }
+    self.quickSwitches = switches;
+    // 定时关闭列缺少开关时，改为点击时间按钮旁边的小开关由底部快捷开关控制；这里把该列时间按钮改为长按说明+点击改时刻
+    return bar;
+}
+
+- (UIView *)buildBottomQuickBar {
+    UIView *bar = [[UIView alloc] init];
+    afGlassCard(bar, 16);
+    bar.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.8];
+    bar.translatesAutoresizingMaskIntoConstraints = NO;
+    UIStackView *row = [[UIStackView alloc] init];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.distribution = UIStackViewDistributionFillEqually;
+    row.spacing = 4;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    NSArray<NSString *> *titles = @[@"收能量", @"任务总闸", @"定时关闭", @"后台循环"];
+    NSMutableArray<UISwitch *> *switches = [NSMutableArray array];
+    for (NSInteger i = 0; i < 4; i++) {
+        UIView *cell = [[UIView alloc] init];
+        UILabel *label = [[UILabel alloc] init];
+        label.text = titles[i];
+        label.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightSemibold];
+        label.textColor = afInkColor();
+        label.textAlignment = NSTextAlignmentCenter;
+        label.translatesAutoresizingMaskIntoConstraints = NO;
+        UISwitch *sw = [[UISwitch alloc] init];
+        sw.tag = 201 + i;
+        sw.transform = CGAffineTransformMakeScale(0.56, 0.56);
+        afStyleSwitch(sw);
+        [sw addTarget:self action:@selector(onQuickSwitchChanged:) forControlEvents:UIControlEventValueChanged];
+        sw.translatesAutoresizingMaskIntoConstraints = NO;
+        [cell addSubview:label]; [cell addSubview:sw];
+        [NSLayoutConstraint activateConstraints:@[
+            [label.topAnchor constraintEqualToAnchor:cell.topAnchor constant:2],
+            [label.centerXAnchor constraintEqualToAnchor:cell.centerXAnchor],
+            [label.leadingAnchor constraintGreaterThanOrEqualToAnchor:cell.leadingAnchor constant:1],
+            [label.trailingAnchor constraintLessThanOrEqualToAnchor:cell.trailingAnchor constant:-1],
+            [sw.centerXAnchor constraintEqualToAnchor:cell.centerXAnchor],
+            [sw.topAnchor constraintEqualToAnchor:label.bottomAnchor constant:-2],
+        ]];
+        [switches addObject:sw];
+        [row addArrangedSubview:cell];
+    }
+    self.bottomSwitches = switches;
+    [bar addSubview:row];
+    [NSLayoutConstraint activateConstraints:@[
+        [row.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor constant:6],
+        [row.trailingAnchor constraintEqualToAnchor:bar.trailingAnchor constant:-6],
+        [row.topAnchor constraintEqualToAnchor:bar.topAnchor constant:1],
+        [row.bottomAnchor constraintEqualToAnchor:bar.bottomAnchor constant:-1],
+    ]];
+    return bar;
+}
+
+- (void)onQuickSwitchChanged:(UISwitch *)sender {
+    NSInteger idx = (NSInteger)(sender.tag % 100) - 1;
+    if (idx < 0 || idx > 3) return;
+    [self applyQuickSwitchIndex:idx on:sender.on];
+}
+
+- (void)applyQuickSwitchIndex:(NSInteger)idx on:(BOOL)on {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (idx == 0) {
+        mgr.enableAutoCollect = on;
+        [defaults setBool:on forKey:@"enableAutoCollect"];
+        if (on) {
+            if (mgr.enableGlobalAutomation && mgr.enableBackgroundLoop) [mgr startAutoCollectTimerWithInterval:mgr.collectInterval ?: 300];
+            if (mgr.enableScheduledCollect) [mgr startScheduledCollectTimer];
+            if (mgr.enableGlobalAutomation && !mgr.enableBackgroundLoop && mgr.jsBridge) [mgr autoCollectBubbles];
+        } else {
+            [mgr stopAutoCollectTimer];
+            [mgr.scheduledCollectTimer invalidate]; mgr.scheduledCollectTimer = nil;
+        }
+        [mgr recordStage:[NSString stringWithFormat:@"收取 · 自动收取已%@", on ? @"开启" : @"关闭"]];
+    } else if (idx == 1) {
+        mgr.enableDailyTasks = on;
+        [defaults setBool:on forKey:@"enableDailyTasks"];
+        [mgr recordStage:[NSString stringWithFormat:@"任务总闸 · 已%@", on ? @"开启" : @"关闭"]];
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"AFDailyTasksChanged" object:nil];
+    } else if (idx == 2) {
+        mgr.enableScheduledGlobalShutdown = on;
+        [defaults setBool:on forKey:@"enableScheduledGlobalShutdown"];
+        if (on) [mgr startScheduledGlobalShutdownTimer];
+        [mgr recordStage:[NSString stringWithFormat:@"定时关闭 · 用户已%@（每日 %@）", on ? @"开启" : @"关闭", mgr.scheduledGlobalShutdownTime ?: @"23:00"]];
+    } else {
+        mgr.enableBackgroundLoop = on;
+        [defaults setBool:on forKey:@"enableBackgroundLoop"];
+        if (on && mgr.enableAutoCollect && mgr.enableGlobalAutomation) [mgr startAutoCollectTimerWithInterval:mgr.collectInterval ?: 300];
+        else if (!on) [mgr stopAutoCollectTimer];
+        [mgr recordStage:[NSString stringWithFormat:@"收取 · 后台循环已%@", on ? @"开启" : @"关闭"]];
+    }
+    [defaults synchronize];
+    [self syncQuickSwitchStates];
+    [self updateGlobalAutomationButton];
+    NSArray<NSString *> *names = @[@"偷取能量", @"任务总闸", @"定时关闭", @"后台循环"];
+    afShowToast([NSString stringWithFormat:@"%@已%@", names[idx], on ? @"开启" : @"关闭"]);
+}
+
+- (void)syncQuickSwitchStates {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    NSArray<NSNumber *> *values = @[@(mgr.enableAutoCollect), @(mgr.enableDailyTasks), @(mgr.enableScheduledGlobalShutdown), @(mgr.enableBackgroundLoop)];
+    for (UISwitch *sw in self.quickSwitches) {
+        NSInteger idx = (NSInteger)(sw.tag % 100) - 1;
+        if (idx >= 0 && idx < 4) sw.on = [values[idx] boolValue];
+    }
+    for (UISwitch *sw in self.bottomSwitches) {
+        NSInteger idx = (NSInteger)(sw.tag % 100) - 1;
+        if (idx >= 0 && idx < 4) sw.on = [values[idx] boolValue];
+    }
+    if (self.statusLabel) self.statusLabel.text = mgr.enableAutoCollect ? @"运行中" : @"已关闭";
+    NSString *time = mgr.scheduledGlobalShutdownTime ?: @"23:00";
+    for (UIButton *btn in self.shutdownTimeButtons) {
+        [btn setTitle:[NSString stringWithFormat:@"%@ ▾", time] forState:UIControlStateNormal];
+    }
+}
+
+- (void)updateGlobalAutomationButton {
+    if (!self.globalPowerButton) return;
+    BOOL on = AntForestManager.sharedInstance.enableGlobalAutomation;
+    self.globalPowerButton.backgroundColor = on ? afAccentGreen() : afThemeColor(0x8A9BA8, 1.0);
+    self.globalPowerButton.accessibilityLabel = on ? @"全局自动化总开关（当前开启）" : @"全局自动化总开关（当前关闭）";
+}
+
+- (void)toggleGlobalAutomation {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    BOOL newState = !mgr.enableGlobalAutomation;
+    UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    [feedback impactOccurred];
+    [mgr setGlobalAutomationEnabled:newState persist:YES];
+    [mgr recordStage:newState ? @"全局自动化 · 已开启，按各功能原有开关状态运行" : @"全局自动化 · 已关闭全部自动任务（后台循环同步关闭）"];
+    [self updateGlobalAutomationButton];
+    [self syncQuickSwitchStates];
+    afShowToast(newState ? @"全局自动化已开启" : @"全局自动化已关闭（含收取与后台循环）");
+}
+
+- (void)onQuickStateChanged {
+    [self syncQuickSwitchStates];
+    [self updateGlobalAutomationButton];
+}
+
+- (void)showScheduledShutdownTimePicker {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    afPresentTimePicker(self, @"定时关闭全局自动化", mgr.scheduledGlobalShutdownTime ?: @"23:00", ^(NSString *newTime) {
+        mgr.scheduledGlobalShutdownTime = newTime;
+        [NSUserDefaults.standardUserDefaults setObject:newTime forKey:@"scheduledGlobalShutdownTime"];
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"lastScheduledGlobalShutdownDay"];
+        [NSUserDefaults.standardUserDefaults synchronize];
+        [mgr startScheduledGlobalShutdownTimer];
+        [mgr recordStage:[NSString stringWithFormat:@"定时关闭 · 时间已修改为 %@", newTime]];
+        [self syncQuickSwitchStates];
+        afShowToast([NSString stringWithFormat:@"已设置每日 %@ 自动关闭", newTime]);
+    });
+}
+
+- (void)onQuickTileLongPress:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateBegan) return;
+    NSInteger idx = (NSInteger)gesture.view.tag - 101;
+    NSArray<NSString *> *titles = @[@"偷取能量", @"任务总闸", @"定时关闭", @"后台循环"];
+    NSArray<NSString *> *exps = @[
+        @"偷取能量（自动收取）：智能扫描好友成熟能量并自动收取。受全局自动化总控，并受森林风控冷却约束；关闭后不会扫描好友能量。",
+        @"任务总闸：控制 12 项日常任务整体。关闭时这些任务一律不发请求；与全局自动化、静默时段是“与”的关系。设置页顶部提示卡变橙时可点开直接开启。",
+        @"定时关闭：到达设定时刻（默认 23:00）自动关闭全局自动化并停掉真后台，不会自动恢复。点此列的时间按钮可修改关闭时刻。",
+        @"后台循环：按设定分钟数（默认 5 分钟，范围 1–60）在后台循环巡检收能量、照看庄园与任务；它只决定多久跑一轮，不决定跑哪些任务。"
+    ];
+    if (idx < 0 || idx > 3) return;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"说明 · %@", titles[idx]] message:exps[idx] preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)onCategoryLongPress:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateBegan) return;
+    NSInteger cat = gesture.view.tag;
+    NSArray<NSString *> *names = @[@"全部", @"森林", @"庄园", @"海洋", @"农场", @"任务", @"系统"];
+    if (cat < 1 || cat > 6) return;
+    AntForestManager *manager = AntForestManager.sharedInstance;
+    NSMutableArray<NSString *> *matched = [NSMutableArray array];
+    for (id obj in manager.logRecord) {
+        NSString *raw = [obj isKindOfClass:NSString.class] ? obj : [obj description];
+        NSString *body = raw ?: @"";
+        NSRange nl = [body rangeOfString:@"\n"];
+        if (nl.location != NSNotFound) body = [body substringFromIndex:nl.location + 1];
+        if (afLogCategoryForText(body) == cat) [matched addObject:raw ?: @""];
+    }
+    NSString *name = names[cat];
+    if (!matched.count) {
+        afShowToast([NSString stringWithFormat:@"暂无%@分类日志", name]);
+        return;
+    }
+    NSString *text = [matched componentsJoinedByString:@"\n\n"];
+    afCopyTextWithToast(text, [NSString stringWithFormat:@"已复制%@日志（%lu 条）", name, (unsigned long)matched.count]);
+    [manager recordStage:[NSString stringWithFormat:@"日志 · 长按分类复制%@日志 %lu 条", name, (unsigned long)matched.count]];
+}
+
+- (void)returnToLatestLogs {
+    self.unreadCount = 0;
+    self.lastSeenLogCount = (NSInteger)AntForestManager.sharedInstance.logRecord.count;
+    self.highlightKeys = [NSMutableSet set];
+    [self.tableView setContentOffset:CGPointZero animated:YES];
+    [self refresh];
+}
+
+- (void)updateReturnTopButton {
+    if (!self.returnTopButton) return;
+    BOOL show = self.tableView.contentOffset.y > 50.0 || self.unreadCount > 0;
+    self.returnTopButton.hidden = !show;
+    NSString *title = self.unreadCount > 0 ? [NSString stringWithFormat:@"返回最新 (%ld)", (long)self.unreadCount] : @"返回最新";
+    [self.returnTopButton setTitle:title forState:UIControlStateNormal];
+}
+
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    if (scrollView != self.tableView) return;
+    if (scrollView.contentOffset.y <= 12.0 && self.unreadCount > 0) {
+        self.unreadCount = 0;
+        self.lastSeenLogCount = (NSInteger)AntForestManager.sharedInstance.logRecord.count;
+    }
+    [self updateReturnTopButton];
+}
+
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {
+    if (scrollView == self.tableView) [self updateReturnTopButton];
+}
+
 @end
 
 static void showLogPanel(UIButton *button) {
@@ -4392,10 +5560,16 @@ static void expandButton(UIButton *button) {
 
 static void dockButton(UIButton *button) {
     UIView *view = button.superview;
+    if (!view) return;
     BOOL left = button.center.x <= view.bounds.size.width / 2;
-    [[NSUserDefaults standardUserDefaults] setBool:left forKey:AntForestButtonSideKey];
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d setBool:left forKey:AntForestButtonSideKey];
+    CGFloat w = MAX(1.0, view.bounds.size.width);
+    CGFloat h = MAX(1.0, view.bounds.size.height);
+    [d setFloat:(left ? 24.0 / w : 1.0 - 24.0 / w) forKey:AntForestButtonXKey];
+    [d setFloat:button.center.y / h forKey:AntForestButtonYKey];
+    [d synchronize];
     setButtonCollapsed(button, NO, YES);
-    saveButtonPosition(button, left);
     scheduleButtonCollapse(button);
 }
 
@@ -4426,72 +5600,271 @@ static void handleButtonPan(id controller, SEL _cmd, UIPanGestureRecognizer *ges
     if (gesture.state == UIGestureRecognizerStateEnded || gesture.state == UIGestureRecognizerStateCancelled) dockButton(button);
 }
 
-static UIWindow *leafTargetWindow(void) {
-    UIApplication *app = UIApplication.sharedApplication;
-    UIWindow *keyWin = app.keyWindow;
-    if (keyWin && !keyWin.hidden && keyWin.bounds.size.width > 100 && keyWin.rootViewController) {
-        return keyWin;
+static UIWindow *sLeafWindow = nil;
+static UIButton *sLeafRestoreDot = nil;
+static BOOL sLeafHiddenByGesture = NO;
+
+@interface AFLeafHostView : UIView
+@end
+@implementation AFLeafHostView
+@end
+
+@interface AFLeafHostController : UIViewController
+@end
+@implementation AFLeafHostController
+- (void)loadView {
+    self.view = [[AFLeafHostView alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    self.view.backgroundColor = UIColor.clearColor;
+}
+@end
+
+@interface AFLeafWindow : UIWindow
+@end
+@implementation AFLeafWindow
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *v = [super hitTest:point withEvent:event];
+    if (v == self || v == self.rootViewController.view) return nil;
+    return v;
+}
+@end
+
+static UIWindowScene *afLeafActiveWindowScene(void) {
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        UIWindowScene *ws = (UIWindowScene *)scene;
+        if (ws.activationState == UISceneActivationStateForegroundActive) return ws;
     }
-    for (UIWindow *win in app.windows) {
-        if (!win.hidden && win.bounds.size.width > 100 && win.rootViewController) {
-            return win;
-        }
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if ([scene isKindOfClass:UIWindowScene.class]) return (UIWindowScene *)scene;
     }
-    return keyWin ?: app.windows.firstObject;
+    return nil;
+}
+
+static UIWindow *ensureLeafWindow(void) {
+    if (sLeafWindow) {
+        sLeafWindow.hidden = NO;
+        return sLeafWindow;
+    }
+    UIWindowScene *scene = afLeafActiveWindowScene();
+    AFLeafWindow *win = scene ? [[AFLeafWindow alloc] initWithWindowScene:scene] : [[AFLeafWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    win.frame = UIScreen.mainScreen.bounds;
+    win.backgroundColor = UIColor.clearColor;
+    win.windowLevel = UIWindowLevelAlert + 5;
+    win.rootViewController = [[AFLeafHostController alloc] init];
+    win.hidden = NO;
+    sLeafWindow = win;
+    return sLeafWindow;
 }
 
 static void attachLeafPan(UIButton *button, UIView *parentView) {
     if (!button || !parentView) return;
     for (UIGestureRecognizer *gr in [button.gestureRecognizers copy]) {
-        if ([gr isKindOfClass:UIPanGestureRecognizer.class]) {
-            [button removeGestureRecognizer:gr];
-        }
+        if ([gr isKindOfClass:UIPanGestureRecognizer.class]) [button removeGestureRecognizer:gr];
     }
     Class targetClass = parentView.class;
     if (!class_getInstanceMethod(targetClass, @selector(antforestHandlePan:))) {
         class_addMethod(targetClass, @selector(antforestHandlePan:), (IMP)handleButtonPan, "v@:@");
     }
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:parentView action:@selector(antforestHandlePan:)];
+    pan.cancelsTouchesInView = NO;
     [button addGestureRecognizer:pan];
 }
 
-#pragma mark - 常驻后台（长按绿叶开关：空白音频循环让支付宝在后台保持存活）
+static void keepAliveApply(BOOL enabled, BOOL announce);
+static void handleLeafLongPress(id controller, SEL _cmd, UILongPressGestureRecognizer *gesture);
+
+static void attachLeafLongPress(UIButton *button, UIView *parentView) {
+    if (!button || !parentView) return;
+    for (UIGestureRecognizer *gr in [button.gestureRecognizers copy]) {
+        if ([gr isKindOfClass:UILongPressGestureRecognizer.class]) [button removeGestureRecognizer:gr];
+    }
+    Class targetClass = parentView.class;
+    if (!class_getInstanceMethod(targetClass, @selector(antforestHandleLeafLongPress:))) {
+        class_addMethod(targetClass, @selector(antforestHandleLeafLongPress:), (IMP)handleLeafLongPress, "v@:@");
+    }
+    UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:parentView action:@selector(antforestHandleLeafLongPress:)];
+    longPress.minimumPressDuration = 0.8;
+    longPress.allowableMovement = 12;
+    [button addGestureRecognizer:longPress];
+}
+
+static void handleLeafSingleTap(id controller, SEL _cmd, UITapGestureRecognizer *gesture) {
+    if (gesture.state != UIGestureRecognizerStateEnded) return;
+    UIButton *button = (UIButton *)gesture.view;
+    if (![button isKindOfClass:UIButton.class]) return;
+    if (sLeafHiddenByGesture) return;
+    if ([[NSDate date] timeIntervalSinceReferenceDate] < sLeafLongPressSuppressTapUntil) return;
+    if (buttonIsCollapsed(button)) {
+        expandButton(button);
+        scheduleButtonCollapse(button);
+    } else {
+        showLogPanel(button);
+    }
+}
+
+static void handleLeafDoubleTap(id controller, SEL _cmd, UITapGestureRecognizer *gesture) {
+    if (gesture.state != UIGestureRecognizerStateEnded) return;
+    UIButton *button = (UIButton *)gesture.view;
+    UIView *view = button.superview;
+    if (!view) return;
+    sLeafHiddenByGesture = YES;
+    button.hidden = YES;
+    if (sLeafRestoreDot) [sLeafRestoreDot removeFromSuperview];
+    UIButton *dot = [UIButton buttonWithType:UIButtonTypeCustom];
+    dot.tag = AntForestButtonTag + 77;
+    dot.backgroundColor = [UIColor colorWithRed:0.06 green:0.22 blue:0.14 alpha:0.55];
+    dot.layer.cornerRadius = 10;
+    dot.frame = CGRectMake(button.center.x - 10, button.center.y - 10, 20, 20);
+    UIImage *img = [UIImage systemImageNamed:@"leaf.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:10 weight:UIImageSymbolWeightSemibold]];
+    [dot setImage:img forState:UIControlStateNormal];
+    dot.tintColor = UIColor.whiteColor;
+    __weak UIButton *weakDot = dot;
+    __weak UIButton *weakButton = button;
+    [dot addAction:[UIAction actionWithHandler:^(__kindof UIAction * _Nonnull action) {
+        sLeafHiddenByGesture = NO;
+        [weakDot removeFromSuperview];
+        sLeafRestoreDot = nil;
+        weakButton.hidden = NO;
+        expandButton(weakButton);
+        scheduleButtonCollapse(weakButton);
+        afShowToast(@"绿叶已恢复显示");
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [view addSubview:dot];
+    sLeafRestoreDot = dot;
+    [[AntForestManager sharedInstance] recordStage:@"悬浮绿叶 · 已通过双击隐藏（点边缘小圆点恢复）"];
+    afShowToast(@"绿叶已隐藏，点边缘小圆点恢复");
+}
+
+static void attachLeafTapGestures(UIButton *button, UIView *parentView) {
+    if (!button || !parentView) return;
+    Class targetClass = parentView.class;
+    if (!class_getInstanceMethod(targetClass, @selector(antforestHandleLeafTap:))) {
+        class_addMethod(targetClass, @selector(antforestHandleLeafTap:), (IMP)handleLeafSingleTap, "v@:@");
+    }
+    if (!class_getInstanceMethod(targetClass, @selector(antforestHandleLeafDoubleTap:))) {
+        class_addMethod(targetClass, @selector(antforestHandleLeafDoubleTap:), (IMP)handleLeafDoubleTap, "v@:@");
+    }
+    UITapGestureRecognizer *doubleTap = [[UITapGestureRecognizer alloc] initWithTarget:parentView action:@selector(antforestHandleLeafDoubleTap:)];
+    doubleTap.numberOfTapsRequired = 2;
+    UITapGestureRecognizer *singleTap = [[UITapGestureRecognizer alloc] initWithTarget:parentView action:@selector(antforestHandleLeafTap:)];
+    singleTap.numberOfTapsRequired = 1;
+    [singleTap requireGestureRecognizerToFail:doubleTap];
+    [button addGestureRecognizer:doubleTap];
+    [button addGestureRecognizer:singleTap];
+}
+
+#pragma mark - 常驻后台（3 段静音 WAV 循环 + 续播重建 + 播完检查 + 定时关闭 + 状态自检）
 
 static NSString * const kKeepAliveDefaultsKey = @"keepAliveBackgroundEnabled";
+static NSString * const kKeepAliveScheduledEnabledKey = @"trueBackgroundScheduledShutdownEnabled";
+static NSString * const kKeepAliveScheduledTimeKey = @"trueBackgroundScheduledShutdownTime";
+static NSString * const kKeepAliveScheduledLastDayKey = @"trueBackgroundScheduledShutdownLastDay";
+static NSString * const kKeepAliveHeartbeatKey = @"keepAliveLastHeartbeatAt";
 static const NSInteger AntForestKeepAliveBadgeTag = 941205;
 static AVAudioPlayer *sKeepAlivePlayer = nil;
+static NSInteger sKeepAliveWavIndex = 0;
+static NSTimeInterval sKeepAliveLastHeartbeatAt = 0;
+static NSUInteger sKeepAliveHeartbeatCount = 0;
+static NSUInteger sKeepAliveRebuildCount = 0;
 static BOOL sKeepAliveRequested = NO;
+static BOOL sKeepAliveMonitorStarted = NO;
 static NSTimeInterval sLeafLongPressSuppressTapUntil = 0;
+static NSMutableArray<NSString *> *sKeepAliveEvents = nil;
+static id sKeepAliveAudioDelegate = nil;
+
+static void keepAlivePlayCurrentSegment(void);
+
+@interface AFKeepAliveAudioDelegate : NSObject <AVAudioPlayerDelegate>
+@end
+@implementation AFKeepAliveAudioDelegate
+- (void)audioPlayerDidFinishPlaying:(AVAudioPlayer *)player successfully:(BOOL)flag {
+    (void)player; (void)flag;
+    if (!sKeepAliveRequested) return;
+    sKeepAliveWavIndex = (sKeepAliveWavIndex + 1) % 3;
+    keepAlivePlayCurrentSegment();
+}
+@end
 
 static BOOL keepAliveEnabled(void) {
     return [NSUserDefaults.standardUserDefaults boolForKey:kKeepAliveDefaultsKey];
 }
 
-// 把内嵌的空白音频写到临时目录，供 AVAudioPlayer 循环播放
-static NSString *keepAliveBlankAudioPath(void) {
-    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"AntForestPort-blank.caf"];
-    if (![NSFileManager.defaultManager fileExistsAtPath:path]) {
-        NSData *data = [NSData dataWithBytes:blank_caf length:blank_caf_len];
-        if (data) [data writeToFile:path atomically:YES];
-    }
+static void keepAliveLogEvent(NSString *event) {
+    if (!event.length) return;
+    NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
+    fmt.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    fmt.dateFormat = @"HH:mm:ss";
+    NSString *line = [NSString stringWithFormat:@"%@ %@", [fmt stringFromDate:[NSDate date]], event];
+    if (!sKeepAliveEvents) sKeepAliveEvents = [NSMutableArray array];
+    [sKeepAliveEvents addObject:line];
+    while (sKeepAliveEvents.count > 12) [sKeepAliveEvents removeObjectAtIndex:0];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"AFKeepAliveStatusUpdated" object:nil];
+    });
+}
+
+static void afWriteSilentWav(NSString *path, double seconds) {
+    if (!path.length || [NSFileManager.defaultManager fileExistsAtPath:path]) return;
+    uint32_t sampleRate = 8000;
+    uint32_t samples = (uint32_t)MAX(1.0, seconds * sampleRate);
+    uint32_t dataSize = samples * 2;
+    uint32_t riffSize = 36 + dataSize;
+    NSMutableData *data = [NSMutableData data];
+    [data appendBytes:"RIFF" length:4];
+    [data appendBytes:&riffSize length:4];
+    [data appendBytes:"WAVEfmt " length:8];
+    uint32_t fmtSize = 16; [data appendBytes:&fmtSize length:4];
+    uint16_t audioFormat = 1; [data appendBytes:&audioFormat length:2];
+    uint16_t channels = 1; [data appendBytes:&channels length:2];
+    [data appendBytes:&sampleRate length:4];
+    uint32_t byteRate = sampleRate * 2; [data appendBytes:&byteRate length:4];
+    uint16_t blockAlign = 2; [data appendBytes:&blockAlign length:2];
+    uint16_t bitsPerSample = 16; [data appendBytes:&bitsPerSample length:2];
+    [data appendBytes:"data" length:4];
+    [data appendBytes:&dataSize length:4];
+    [data appendData:[NSMutableData dataWithLength:dataSize]];
+    [data writeToFile:path atomically:YES];
+}
+
+static NSString *keepAliveWavPathForIndex(NSInteger index) {
+    NSArray<NSNumber *> *durations = @[@1.2, @1.8, @1.5];
+    NSInteger idx = ((index % 3) + 3) % 3;
+    NSString *name = [NSString stringWithFormat:@"AntForestPort-keepalive-%ld.wav", (long)(idx + 1)];
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
+    afWriteSilentWav(path, [durations[idx] doubleValue]);
     return path;
 }
 
-static void keepAliveAudioStart(void) {
-    if (sKeepAlivePlayer && sKeepAlivePlayer.playing) return;
+static void keepAlivePlayCurrentSegment(void) {
+    if (!sKeepAliveRequested) return;
     @try {
         NSError *error = nil;
         AVAudioSession *session = [AVAudioSession sharedInstance];
         [session setCategory:AVAudioSessionCategoryPlayback withOptions:AVAudioSessionCategoryOptionMixWithOthers error:&error];
         [session setActive:YES error:&error];
-        AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:keepAliveBlankAudioPath()] error:&error];
-        if (!player) return;
-        player.numberOfLoops = -1; // 无限循环
+        if (!sKeepAliveAudioDelegate) sKeepAliveAudioDelegate = [[AFKeepAliveAudioDelegate alloc] init];
+        NSString *path = keepAliveWavPathForIndex(sKeepAliveWavIndex);
+        AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:path] error:&error];
+        if (!player) {
+            keepAliveLogEvent(@"重建保活播放器失败，下一心跳重试");
+            return;
+        }
+        player.delegate = (id<AVAudioPlayerDelegate>)sKeepAliveAudioDelegate;
+        player.numberOfLoops = 0;
+        [player prepareToPlay];
         sKeepAlivePlayer = player;
         [player play];
+        sKeepAliveRebuildCount++;
+        sKeepAliveLastHeartbeatAt = [[NSDate date] timeIntervalSince1970];
+        [NSUserDefaults.standardUserDefaults setDouble:sKeepAliveLastHeartbeatAt forKey:kKeepAliveHeartbeatKey];
     } @catch (NSException *exception) {
-        NSLog(@"[AntForestPort] keepAliveAudioStart exception: %@", exception);
+        keepAliveLogEvent([NSString stringWithFormat:@"保活播放异常：%@", exception.reason ?: @""]);
     }
+}
+
+static void keepAliveAudioStart(void) {
+    if (sKeepAlivePlayer && sKeepAlivePlayer.playing) return;
+    keepAlivePlayCurrentSegment();
 }
 
 static void keepAliveAudioStop(void) {
@@ -4499,7 +5872,6 @@ static void keepAliveAudioStop(void) {
     sKeepAlivePlayer = nil;
 }
 
-// 绿叶右上角的绿色圆点 = 常驻后台已开启
 static void keepAliveRefreshBadge(void) {
     if (!NSThread.isMainThread) {
         dispatch_async(dispatch_get_main_queue(), ^{ keepAliveRefreshBadge(); });
@@ -4529,50 +5901,83 @@ static void keepAliveRefreshBadge(void) {
     }
 }
 
-static void keepAliveEndBackgroundTask(void);
-
-static void keepAliveApply(BOOL enabled, BOOL announce) {
-    sKeepAliveRequested = enabled;
-    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:kKeepAliveDefaultsKey];
-    if (enabled) keepAliveAudioStart(); else { keepAliveAudioStop(); keepAliveEndBackgroundTask(); }
-    keepAliveRefreshBadge();
-    [[AntForestManager sharedInstance] recordStage:enabled
-        ? @"常驻后台 · 已开启：通过空白音频循环保持支付宝在后台存活，再次长按绿叶可取消"
-        : @"常驻后台 · 已关闭"];
-    if (!announce) return;
-    NSString *message = enabled ? @"常驻后台已开启\n再次长按绿叶可取消" : @"常驻后台已关闭";
-    UIView *host = leafTargetWindow() ?: UIApplication.sharedApplication.keyWindow;
-    if (host) [host makeToast:message duration:1.8 position:CSToastPositionCenter];
-}
-
-static void handleLeafLongPress(id controller, SEL _cmd, UILongPressGestureRecognizer *gesture) {
-    if (gesture.state != UIGestureRecognizerStateBegan) return;
-    UIButton *button = (UIButton *)gesture.view;
-    if (![button isKindOfClass:UIButton.class] || !button.superview) return;
-    // 长按切换后的抬手不再触发“打开面板”
-    sLeafLongPressSuppressTapUntil = [[NSDate date] timeIntervalSinceReferenceDate] + 1.5;
-    if (buttonIsCollapsed(button)) expandButton(button);
-    keepAliveApply(!sKeepAliveRequested, YES);
-    scheduleButtonCollapse(button);
-}
-
-static void attachLeafLongPress(UIButton *button, UIView *parentView) {
-    if (!button || !parentView) return;
-    for (UIGestureRecognizer *gr in [button.gestureRecognizers copy]) {
-        if ([gr isKindOfClass:UILongPressGestureRecognizer.class]) [button removeGestureRecognizer:gr];
+static NSString *keepAliveBackgroundModesString(void) {
+    id modes = [NSBundle.mainBundle.infoDictionary objectForKey:@"UIBackgroundModes"];
+    if ([modes isKindOfClass:NSArray.class]) {
+        NSArray *arr = (NSArray *)modes;
+        return arr.count ? [arr componentsJoinedByString:@", "] : @"未配置";
     }
-    Class targetClass = parentView.class;
-    if (!class_getInstanceMethod(targetClass, @selector(antforestHandleLeafLongPress:))) {
-        class_addMethod(targetClass, @selector(antforestHandleLeafLongPress:), (IMP)handleLeafLongPress, "v@:@");
-    }
-    UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:parentView action:@selector(antforestHandleLeafLongPress:)];
-    longPress.minimumPressDuration = 0.8; // 长按约 1 秒触发，与拖动/点击区分
-    longPress.allowableMovement = 12;
-    [button addGestureRecognizer:longPress];
+    return @"未配置";
 }
 
-// 进入后台时申请一个后台任务；系统给的时间快用完时续一个新的，配合静音音频让进程一直活着
-// （UIBackgroundTaskInvalid 是运行期常量，不能当静态变量初值，所以用单独的标记表示任务是否有效）
+static NSString *keepAliveStatusReport(void) {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+    NSString *sessionDesc = [NSString stringWithFormat:@"%@ / %@", session.category ?: @"未知", session.isActive ? @"激活" : @"未激活"];
+    NSString *playerDesc = (sKeepAlivePlayer.isPlaying)
+        ? [NSString stringWithFormat:@"播放中（第 %ld/3 段，重建 %lu 次）", (long)(sKeepAliveWavIndex + 1), (unsigned long)sKeepAliveRebuildCount]
+        : @"未在播（后台会被挂起，只有前台生效）";
+    NSTimeInterval lastHb = sKeepAliveLastHeartbeatAt > 0 ? sKeepAliveLastHeartbeatAt : [d doubleForKey:kKeepAliveHeartbeatKey];
+    NSString *hbDesc = @"后台存活判定：没有后台心跳记录，说明进后台后一次检查都没跑过";
+    if (lastHb > 0) {
+        NSTimeInterval ago = MAX(0.0, now - lastHb);
+        if (ago <= 15.0) {
+            hbDesc = [NSString stringWithFormat:@"后台存活判定：后台一直在跑（上次心跳 %.0f 秒前，本次启动累计 %lu 次）", ago, (unsigned long)sKeepAliveHeartbeatCount];
+        } else {
+            hbDesc = [NSString stringWithFormat:@"后台存活判定：后台可能被系统挂起，心跳断档 %.0f 秒（这是“只有回前台才关闭”的直接证据）", ago];
+        }
+    }
+    BOOL schedOn = [d boolForKey:kKeepAliveScheduledEnabledKey];
+    NSString *schedTime = [d stringForKey:kKeepAliveScheduledTimeKey];
+    if (!schedTime.length) schedTime = @"23:00";
+    NSString *schedStatus = schedOn
+        ? [NSString stringWithFormat:@"已开启，每日 %@ 自动关闭真后台；上次执行：%@", schedTime, [d stringForKey:kKeepAliveScheduledLastDayKey] ?: @"尚未执行"]
+        : @"已关闭（到点不会执行）";
+    NSMutableString *report = [NSMutableString stringWithFormat:@"常驻后台：%@（长按绿叶可开关）\n持久化保活标志：%@\n宿主后台模式 UIBackgroundModes = %@\n音频会话：%@（采样率 %.0f）\n保活播放器：%@\n%@\n定时关闭真后台：%@\n当前全局自动化：%@\n\n最近记录：\n",
+        sKeepAliveRequested ? @"已开启" : @"已关闭",
+        [d boolForKey:kKeepAliveDefaultsKey] ? @"开" : @"关",
+        keepAliveBackgroundModesString(),
+        sessionDesc, session.sampleRate,
+        playerDesc, hbDesc, schedStatus,
+        AntForestManager.sharedInstance.enableGlobalAutomation ? @"开" : @"关"];
+    if (!sKeepAliveEvents) sKeepAliveEvents = [NSMutableArray array];
+    for (NSString *ev in sKeepAliveEvents.reverseObjectEnumerator) [report appendFormat:@"• %@\n", ev];
+    if (!sKeepAliveEvents.count) [report appendString:@"• 暂无\n"];
+    return report;
+}
+
+static void keepAliveRunScheduledCheckNow(void) {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    BOOL schedOn = [d boolForKey:kKeepAliveScheduledEnabledKey];
+    NSString *time = [d stringForKey:kKeepAliveScheduledTimeKey];
+    if (!time.length) time = @"23:00";
+    if (!schedOn) {
+        keepAliveLogEvent(@"已手动执行定时关闭检查：开关未开启，不会执行");
+        afShowToast(@"定时关闭真后台未开启");
+        return;
+    }
+    NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
+    fmt.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    fmt.dateFormat = @"HH:mm";
+    NSString *nowTime = [fmt stringFromDate:[NSDate date]];
+    fmt.dateFormat = @"yyyy-MM-dd";
+    NSString *today = [fmt stringFromDate:[NSDate date]];
+    if ([nowTime isEqualToString:time] && ![[d stringForKey:kKeepAliveScheduledLastDayKey] isEqualToString:today]) {
+        [d setObject:today forKey:kKeepAliveScheduledLastDayKey];
+        [d synchronize];
+        keepAliveLogEvent([NSString stringWithFormat:@"手动执行：已到设定时间 %@，关闭真后台", time]);
+        if (sKeepAliveRequested) keepAliveApply(NO, YES);
+        else keepAliveLogEvent(@"手动执行：真后台原本已关闭，本次跳过");
+    } else {
+        keepAliveLogEvent([NSString stringWithFormat:@"已手动执行定时关闭检查：当前 %@，设定 %@，未到点或不重复执行", nowTime, time]);
+        afShowToast(@"已执行定时关闭检查，详见最近记录");
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"AFKeepAliveStatusUpdated" object:nil];
+    });
+}
+
 static UIBackgroundTaskIdentifier sKeepAliveBgTask = 0;
 static BOOL sKeepAliveBgTaskActive = NO;
 
@@ -4587,38 +5992,131 @@ static void keepAliveBeginBackgroundTask(void) {
     sKeepAliveBgTask = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"AntForestPortKeepAlive" expirationHandler:^{
         keepAliveEndBackgroundTask();
         if (!sKeepAliveRequested) return;
+        keepAliveLogEvent(@"后台任务即将到期，已重建保活音频并续期后台任务");
         keepAliveAudioStart();
         keepAliveBeginBackgroundTask();
     }];
     sKeepAliveBgTaskActive = (sKeepAliveBgTask != UIBackgroundTaskInvalid);
 }
 
+static void keepAliveMonitorTick(void) {
+    if (!sKeepAliveRequested) return;
+    if (!AntForestManager.sharedInstance.enableGlobalAutomation) return;
+    sKeepAliveHeartbeatCount++;
+    sKeepAliveLastHeartbeatAt = [[NSDate date] timeIntervalSince1970];
+    [NSUserDefaults.standardUserDefaults setDouble:sKeepAliveLastHeartbeatAt forKey:kKeepAliveHeartbeatKey];
+    if (!sKeepAlivePlayer || !sKeepAlivePlayer.playing) {
+        keepAliveLogEvent(@"播完检查：播放器未在播放，已重建并续播");
+        keepAlivePlayCurrentSegment();
+    }
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    if ([d boolForKey:kKeepAliveScheduledEnabledKey]) {
+        NSString *time = [d stringForKey:kKeepAliveScheduledTimeKey];
+        if (!time.length) time = @"23:00";
+        NSDate *now = [NSDate date];
+        NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
+        fmt.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        fmt.dateFormat = @"HH:mm";
+        if ([[fmt stringFromDate:now] isEqualToString:time]) {
+            fmt.dateFormat = @"yyyy-MM-dd";
+            NSString *day = [fmt stringFromDate:now];
+            if (![[d stringForKey:kKeepAliveScheduledLastDayKey] isEqualToString:day]) {
+                [d setObject:day forKey:kKeepAliveScheduledLastDayKey];
+                [d synchronize];
+                keepAliveLogEvent([NSString stringWithFormat:@"已到设定时间 %@，自动关闭真后台", time]);
+                keepAliveApply(NO, NO);
+            }
+        }
+    }
+}
+
+static void keepAliveApply(BOOL enabled, BOOL announce) {
+    sKeepAliveRequested = enabled;
+    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:kKeepAliveDefaultsKey];
+    [NSUserDefaults.standardUserDefaults synchronize];
+    if (enabled) {
+        keepAliveAudioStart();
+    } else {
+        keepAliveAudioStop();
+        keepAliveEndBackgroundTask();
+    }
+    keepAliveRefreshBadge();
+    keepAliveLogEvent(enabled ? @"已开启常驻后台（3 段静音 WAV 循环播放）" : @"已关闭常驻后台");
+    [[AntForestManager sharedInstance] recordStage:enabled
+        ? @"常驻后台 · 已开启：3 段静音 WAV 循环 + 续播/重建检查，保持支付宝后台存活；再次长按绿叶可取消"
+        : @"常驻后台 · 已关闭"];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"AFKeepAliveStatusUpdated" object:nil];
+    });
+    if (!announce) return;
+    NSString *message = enabled ? @"常驻后台已开启\n再次长按绿叶可取消" : @"常驻后台已关闭";
+    afShowToast(message);
+}
+
+static void handleLeafLongPress(id controller, SEL _cmd, UILongPressGestureRecognizer *gesture) {
+    if (gesture.state != UIGestureRecognizerStateBegan) return;
+    UIButton *button = (UIButton *)gesture.view;
+    if (![button isKindOfClass:UIButton.class] || !button.superview) return;
+    sLeafLongPressSuppressTapUntil = [[NSDate date] timeIntervalSinceReferenceDate] + 1.5;
+    if (buttonIsCollapsed(button)) expandButton(button);
+    keepAliveApply(!sKeepAliveRequested, YES);
+    scheduleButtonCollapse(button);
+}
+
 static void keepAliveInstall(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-        // 来电/其他 App 抢占音频后恢复播放
-        [center addObserverForName:AVAudioSessionInterruptionNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+        [center addObserverForName:AVAudioSessionInterruptionNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             NSInteger type = [note.userInfo[AVAudioSessionInterruptionTypeKey] integerValue];
-            if (type == AVAudioSessionInterruptionTypeEnded && sKeepAliveRequested) keepAliveAudioStart();
+            if (type == AVAudioSessionInterruptionTypeEnded && sKeepAliveRequested) {
+                sKeepAliveWavIndex = (sKeepAliveWavIndex + 1) % 3;
+                keepAliveLogEvent(@"音频被打断结束，自动续播下一段 WAV");
+                keepAliveAudioStart();
+            }
         }];
         [center addObserverForName:AVAudioSessionMediaServicesWereResetNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
-            if (sKeepAliveRequested) keepAliveAudioStart();
+            if (sKeepAliveRequested) {
+                keepAliveLogEvent(@"音频服务重置，重建播放器续播");
+                keepAliveAudioStart();
+            }
         }];
         [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
             if (sKeepAliveRequested) keepAliveAudioStart();
             keepAliveEndBackgroundTask();
             keepAliveRefreshBadge();
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [[NSNotificationCenter defaultCenter] postNotificationName:@"AFKeepAliveStatusUpdated" object:nil];
+            });
         }];
         [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+            keepAliveLogEvent(@"进入后台，启动保活音频与后台任务");
             if (sKeepAliveRequested) {
                 keepAliveAudioStart();
                 keepAliveBeginBackgroundTask();
             }
         }];
+        [center addObserverForName:@"AFGlobalAutomationChanged" object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+            if (!AntForestManager.sharedInstance.enableGlobalAutomation && sKeepAliveRequested) {
+                keepAliveLogEvent(@"全局自动化已关闭，同步停掉真后台");
+                keepAliveApply(NO, NO);
+            }
+        }];
+        [center addObserverForName:@"AFScheduledGlobalShutdownFired" object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+            if (sKeepAliveRequested) {
+                keepAliveLogEvent(@"收到定时关闭全局信号，停掉真后台");
+                keepAliveApply(NO, NO);
+            }
+        }];
+        if (!sKeepAliveMonitorStarted) {
+            sKeepAliveMonitorStarted = YES;
+            [NSTimer scheduledTimerWithTimeInterval:2.0 repeats:YES block:^(__unused NSTimer *timer) {
+                keepAliveMonitorTick();
+            }];
+        }
     });
-    // 重启支付宝后恢复上次的长按状态
-    sKeepAliveRequested = keepAliveEnabled();
+    BOOL savedKeepAlive = [[NSUserDefaults.standardUserDefaults objectForKey:kKeepAliveDefaultsKey] boolValue];
+    sKeepAliveRequested = savedKeepAlive && AntForestManager.sharedInstance.enableGlobalAutomation;
     if (sKeepAliveRequested) {
         dispatch_async(dispatch_get_main_queue(), ^{ keepAliveAudioStart(); });
     }
@@ -4626,7 +6124,9 @@ static void keepAliveInstall(void) {
 }
 
 static UIButton *createLeafButtonInView(UIView *parentView, BOOL reveal) {
-    if (!parentView) return nil;
+    UIWindow *leafWin = ensureLeafWindow();
+    UIView *host = leafWin.rootViewController.view;
+    if (!host) return nil;
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     button.tag = AntForestButtonTag;
     button.tintColor = UIColor.whiteColor;
@@ -4635,24 +6135,32 @@ static UIButton *createLeafButtonInView(UIView *parentView, BOOL reveal) {
     button.layer.shadowColor = UIColor.blackColor.CGColor;
     button.layer.shadowOpacity = 0.2;
     button.layer.shadowRadius = 8;
-    button.frame = CGRectMake(parentView.bounds.size.width - 64, parentView.safeAreaInsets.top + 160, 48, 48);
+    CGFloat width = host.bounds.size.width > 100 ? host.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
+    CGFloat height = host.bounds.size.height > 100 ? host.bounds.size.height : UIScreen.mainScreen.bounds.size.height;
+    button.frame = CGRectMake(width - 64, 160, 48, 48);
     button.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleBottomMargin;
     UIImage *image = [UIImage systemImageNamed:@"leaf.fill"];
     [button setImage:image forState:UIControlStateNormal];
-    [parentView addSubview:button];
-    [button addAction:[UIAction actionWithHandler:^(__kindof UIAction * _Nonnull action) {
-        if ([[NSDate date] timeIntervalSinceReferenceDate] < sLeafLongPressSuppressTapUntil) return; // 长按切换常驻后台后的抬手不打开面板
-        if (buttonIsCollapsed(button)) { expandButton(button); scheduleButtonCollapse(button); }
-        else showLogPanel(button);
-    }] forControlEvents:UIControlEventTouchUpInside];
+    [host addSubview:button];
     CGFloat savedX = [[NSUserDefaults standardUserDefaults] floatForKey:AntForestButtonXKey];
     CGFloat savedY = [[NSUserDefaults standardUserDefaults] floatForKey:AntForestButtonYKey];
-    if (savedX > 0 && savedY > 0) button.center = CGPointMake(savedX * parentView.bounds.size.width, savedY * parentView.bounds.size.height);
-    attachLeafPan(button, parentView);
-    attachLeafLongPress(button, parentView);
+    if (savedX > 0 && savedY > 0) {
+        BOOL leftSide = [[NSUserDefaults standardUserDefaults] objectForKey:AntForestButtonSideKey] ? [[NSUserDefaults standardUserDefaults] boolForKey:AntForestButtonSideKey] : (savedX <= 0.5);
+        CGFloat x = leftSide ? 24.0 : width - 24.0;
+        CGFloat y = MIN(MAX(savedY * height, 70.0), height - 70.0);
+        button.center = CGPointMake(x, y);
+    }
+    attachLeafPan(button, host);
+    attachLeafLongPress(button, host);
+    attachLeafTapGestures(button, host);
     keepAliveRefreshBadge();
-    if (reveal) scheduleButtonCollapse(button);
-    else setButtonCollapsed(button, YES, NO);
+    if (sLeafHiddenByGesture) button.hidden = YES;
+    if (reveal) {
+        expandButton(button);
+        scheduleButtonCollapse(button);
+    } else {
+        setButtonCollapsed(button, YES, NO);
+    }
     return button;
 }
 
@@ -4661,41 +6169,28 @@ static void ensureLeafOnActiveWindow(BOOL reveal) {
         dispatch_async(dispatch_get_main_queue(), ^{ ensureLeafOnActiveWindow(reveal); });
         return;
     }
-    UIWindow *targetWindow = leafTargetWindow();
-    if (!targetWindow) return;
-    NSMutableArray<UIButton *> *found = [NSMutableArray array];
+    UIWindow *leafWin = ensureLeafWindow();
+    if (!leafWin || !leafWin.rootViewController.view) return;
+    UIView *host = leafWin.rootViewController.view;
     for (UIWindow *win in UIApplication.sharedApplication.windows) {
-        UIView *v = [win viewWithTag:AntForestButtonTag];
-        if ([v isKindOfClass:UIButton.class]) {
-            [found addObject:(UIButton *)v];
+        if (win == leafWin) continue;
+        UIView *stray = [win viewWithTag:AntForestButtonTag];
+        if ([stray isKindOfClass:UIButton.class] && stray.tag == AntForestButtonTag) [stray removeFromSuperview];
+    }
+    UIButton *button = nil;
+    for (UIView *sub in host.subviews) {
+        if (sub.tag == AntForestButtonTag && [sub isKindOfClass:UIButton.class]) { button = (UIButton *)sub; break; }
+    }
+    if (!button) {
+        button = createLeafButtonInView(host, NO);
+    }
+    if (button) {
+        leafWin.hidden = NO;
+        if (reveal && !sLeafHiddenByGesture) {
+            expandButton(button);
+            scheduleButtonCollapse(button);
         }
     }
-    if (found.count > 0) {
-        UIButton *keep = found.firstObject;
-        for (NSUInteger i = 1; i < found.count; i++) {
-            [found[i] removeFromSuperview];
-        }
-        if (keep.superview != targetWindow) {
-            [keep removeFromSuperview];
-            [targetWindow addSubview:keep];
-            CGFloat savedX = [[NSUserDefaults standardUserDefaults] floatForKey:AntForestButtonXKey];
-            CGFloat savedY = [[NSUserDefaults standardUserDefaults] floatForKey:AntForestButtonYKey];
-            if (savedX > 0 && savedY > 0) {
-                keep.center = CGPointMake(savedX * targetWindow.bounds.size.width, savedY * targetWindow.bounds.size.height);
-            } else {
-                keep.frame = CGRectMake(targetWindow.bounds.size.width - 64, targetWindow.safeAreaInsets.top + 160, 48, 48);
-            }
-            attachLeafPan(keep, targetWindow);
-            attachLeafLongPress(keep, targetWindow);
-            keepAliveRefreshBadge();
-        }
-        if (reveal) {
-            expandButton(keep);
-            scheduleButtonCollapse(keep);
-        }
-        return;
-    }
-    createLeafButtonInView(targetWindow, reveal);
 }
 
 static void scheduleLeafBootstrap(void) {
@@ -4724,40 +6219,747 @@ static void installEarlyLeafHooks(void) {
 
 static void addLogButton(UIViewController *controller, BOOL reveal) {
     if (!controller.view) return;
-    
-    UIWindow *window = controller.view.window;
-    if (!window) window = [UIApplication sharedApplication].keyWindow;
-    if (!window && [UIApplication sharedApplication].windows.count > 0) {
-        window = [UIApplication sharedApplication].windows.firstObject;
-    }
-    
-    // 全局 Window 层级防重：保证全局有且仅有一个叶子按钮
-    UIButton *existingButton = nil;
-    if (window) {
-        existingButton = (UIButton *)[window viewWithTag:AntForestButtonTag];
-    }
-    if (!existingButton && controller.view) {
-        existingButton = (UIButton *)[controller.view viewWithTag:AntForestButtonTag];
-    }
-    
-    if (existingButton) {
-        if (reveal) {
-            expandButton(existingButton);
-            scheduleButtonCollapse(existingButton);
-        }
-        return;
-    }
-    
     NSString *clsName = NSStringFromClass(controller.class);
     if (![controller isKindOfClass:NSClassFromString(@"H5WebViewController")] &&
         ![clsName containsString:@"Launcher"] &&
         ![clsName isEqualToString:@"DTViewController"]) {
         return;
     }
-    
-    UIView *parentView = window ?: controller.view;
-    createLeafButtonInView(parentView, reveal);
+    ensureLeafOnActiveWindow(reveal);
 }
+
+#pragma mark - 使用说明 / 手动操作 / 庄园设置 / 复活设置 / 真后台状态
+
+@implementation AntForestHelpPanel
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"使用说明";
+    afThemeApply(self);
+    UIScrollView *scrollView = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+    scrollView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    scrollView.alwaysBounceVertical = YES;
+    [self.view addSubview:scrollView];
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 12;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [scrollView addSubview:stack];
+
+    NSArray<NSDictionary *> *sections = @[
+        @{@"title": @"总控与调度", @"icon": @"power", @"body": @"【全局自动化】主面板左上角电源按钮，是最外层总开关；关掉后包括收取、后台循环、定时任务与真后台保活全部停止；开启时有提示反馈。\n\n【任务总闸】控制 12 项日常任务整体（默认开启，保持原有行为）；关着时这些任务一律不发请求。设置页顶部提示卡会变成橙色，点一下直接开启；主面板四列开关第二列也能开关。\n\n【三道门】全局自动化、任务总闸、静默时段三段是“与”的关系，任何一道关着任务都不动。\n\n【静默时段】共三段，可分别开关与设置起止时刻，支持跨午夜。静默期间任务域暂停，但森林收能量、收取本人能量、定时收取、蹲点秒收、好友浇水、自动复活、步数模拟不受影响。\n\n【夜间降频】00:35–06:50 降低频率：好友扫描约 30 分钟一轮、庄园巡检 45 分钟一轮；定时与蹲点抢收、收自己能量不受影响，可在设置页单独关闭。\n\n【定时关闭全局自动化】默认 23:00（可改），到点自动关闭全局开关并停真后台，不会自动恢复。\n\n【定时关闭真后台】在「常驻后台与真后台状态」里设置独立时刻，到点只停保活，不改全局开关。"},
+        @{@"title": @"主面板与四列开关", @"icon": @"square.grid.2x2.fill", @"body": @"【四列开关】偷取能量（自动收取）、任务总闸、定时关闭、后台循环。长按任意一列的图标/标题/说明会弹出气泡说明；点定时关闭列可改关闭时刻。\n\n【常用开关】中间「常用开关」胶囊可展开四行详细开关（自动收取、收取自己能量、自动能量雨、后台循环）；展开时半屏会自动加高避免挤压，收起恢复半屏。\n\n【后台循环间隔】点击行内分钟按钮或设置页可改循环间隔（1～60 分钟，默认 5 分钟）。\n\n【日志】面板顶部显示今日/累计收取；右上角按钮依次为清空、复制当前可见日志与设置、手动浇水、立即扫描、功能设置。\n\n【日志分类】森林/庄园/海洋/农场/任务/系统六类，点分类只显示该类，再点一次取消；长按某个分类直接复制该类全部日志。\n\n【返回最新】上翻历史日志后，日志区右上角出现「返回最新」，有新日志时显示未读数；新日志会高亮。\n\n【清空管理】清空按钮里可以设置日志保留条数（100–1000，默认 200）、按分类清理、单独清理统计或抓包记录；清空日志后会刷新当前 H5 页面。\n\n【底部快捷开关】日志面板底部固定四列快捷开关，随时切换收能量、任务总闸、定时关闭、后台循环。"},
+        @{@"title": @"悬浮绿叶与常驻后台", @"icon": @"leaf.fill", @"body": @"【悬浮绿叶】绿叶现在是独立悬浮窗口，不随页面切换丢失；按住拖动可移动位置，松手自动吸附最近一侧并记住位置；静置约 2 秒自动贴边缩成竖把手，点一下或向内拖动可展开。\n\n【单击】打开/折叠收取记录面板（半屏）。\n\n【长按约 0.8 秒】开启或取消常驻后台，开启后绿叶右上角显示绿色圆点。\n\n【双击隐藏】双击绿叶可隐藏，边缘留下小圆点，点小圆点恢复。\n\n【常驻后台】使用 3 段静音 WAV 循环轮播，带音频中断续播、播放器重建、播完检查与 2 秒心跳；「常驻后台与真后台状态」页可查看 UIBackgroundModes、音频会话、播放器状态、后台心跳与持久化保活标志，并可手动自检、重建播放器、执行定时关闭检查。"},
+        @{@"title": @"任务与账号缓存", @"icon": @"checklist", @"body": @"【蚂蚁庄园设置】可设自动雇佣开关、雇佣数量（1–2 只）、雇佣模式（名单优先/仅指定名单/好友榜优先）、最低饲料存量门槛（0 为不限制）；指定好友名单按选择顺序依次探测，失败自动下一位，按模式决定是否回退好友榜。\n\n【自动复活设置】可设生效时段（默认 06:00–23:59，支持跨午夜）与每日上限（3/6/10/15/20，默认 6 位）；到上限当天停止、次日归零。\n\n【1V1 能量挑战】检测到未开启时每天自动调用 updateUserConfig 开启一次；检测到待领奖励自动领取。\n\n【好友缓存按账号隔离】好友昵称、能量球和排行榜缓存按账号分开保存并自动迁移旧数据；设置页可清空当前账号的浇水/能量雨好友缓存与勾选名单（保留浇水次数记录）。\n\n【风控冷却】森林与庄园独立冷却，设置页可点开查看并手动解除，也可一键复制冷却排查文本。\n\n【设置页交互】长按任意卡片会弹出该卡片说明；长按并拖动可调整卡片顺序（靠近上下边缘会自动滚动），松手自动保存；顶部提示卡可点按（总闸关闭时点它直接开启，否则打开本页说明）。\n\n【定时收取】自动收取关闭时，若定时收取开启，到点只收取本人能量。"},
+        @{@"title": @"手动操作与更新日志", @"icon": @"hand.tap.fill", @"body": @"【手动操作面板】在设置页进入，可一键立即收好友能量、收自己能量、按已选好友浇水、执行蚂蚁庄园体检、执行蚂蚁新村自动化、拉取领奖励/寻宝任务、检查 1V1 奖励、执行神奇海洋监控。\n\n【更新日志】设置页右上角「更新日志」记录每个版本的更新内容；每次更新都会同步写入。"},
+    ];
+
+    for (NSDictionary *sec in sections) {
+        UIView *card = [[UIView alloc] init];
+        afGlassCard(card, 20);
+        card.translatesAutoresizingMaskIntoConstraints = NO;
+        UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:sec[@"icon"]]];
+        icon.tintColor = afDeepTeal();
+        icon.contentMode = UIViewContentModeScaleAspectFit;
+        icon.translatesAutoresizingMaskIntoConstraints = NO;
+        UILabel *title = [[UILabel alloc] init];
+        title.text = sec[@"title"];
+        title.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
+        title.textColor = afInkColor();
+        title.translatesAutoresizingMaskIntoConstraints = NO;
+        UILabel *body = [[UILabel alloc] init];
+        body.text = sec[@"body"];
+        body.font = [UIFont systemFontOfSize:12.8 weight:UIFontWeightRegular];
+        body.textColor = afInkColor();
+        body.numberOfLines = 0;
+        body.lineBreakMode = NSLineBreakByWordWrapping;
+        body.translatesAutoresizingMaskIntoConstraints = NO;
+        [card addSubview:icon]; [card addSubview:title]; [card addSubview:body];
+        [NSLayoutConstraint activateConstraints:@[
+            [icon.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
+            [icon.topAnchor constraintEqualToAnchor:card.topAnchor constant:14],
+            [icon.widthAnchor constraintEqualToConstant:20],
+            [icon.heightAnchor constraintEqualToConstant:20],
+            [title.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:10],
+            [title.centerYAnchor constraintEqualToAnchor:icon.centerYAnchor],
+            [title.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],
+            [body.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:8],
+            [body.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
+            [body.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],
+            [body.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12],
+        ]];
+        [stack addArrangedSubview:card];
+    }
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor constant:14],
+        [stack.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor constant:-16],
+        [stack.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor constant:-24],
+        [stack.widthAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.widthAnchor constant:-32],
+    ]];
+}
+
+@end
+
+@implementation AntForestManualPanel
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"手动操作面板";
+    afThemeApply(self);
+    UIScrollView *scrollView = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+    scrollView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    scrollView.alwaysBounceVertical = YES;
+    [self.view addSubview:scrollView];
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 10;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [scrollView addSubview:stack];
+
+    UILabel *tip = [[UILabel alloc] init];
+    tip.numberOfLines = 0;
+    tip.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    tip.textColor = afMutedColor();
+    tip.text = @"点击任意操作立即执行一次；若全局自动化已关闭，操作会被跳过并记入日志。";
+    [stack addArrangedSubview:tip];
+
+    NSArray<NSDictionary *> *items = @[
+        @{@"title": @"立即扫描并收取好友能量", @"detail": @"等同后台循环的一次正常扫描（受风控与全局开关约束）", @"icon": @"arrow.clockwise", @"action": @"collect"},
+        @{@"title": @"立即收取自己能量", @"detail": @"查询本人首页并收取成熟能量球", @"icon": @"person.fill", @"action": @"self"},
+        @{@"title": @"立即按已选好友浇水", @"detail": @"按好友浇水设置中的勾选名单与克数执行一轮", @"icon": @"drop.fill", @"action": @"water"},
+        @{@"title": @"立即执行蚂蚁庄园体检", @"detail": @"签到、答题、厨房、喂食、雇佣与收肥一次性检查", @"icon": @"bird.fill", @"action": @"manor"},
+        @{@"title": @"立即执行蚂蚁新村自动化", @"detail": @"领木兰币、签到、加速任务、收摊重摆与贴罚单", @"icon": @"building.2.fill", @"action": @"village"},
+        @{@"title": @"立即拉取领奖励/寻宝任务", @"detail": @"拉取活力值任务、森林寻宝并自动领奖", @"icon": @"gift.fill", @"action": @"reward"},
+        @{@"title": @"立即检查 1V1 能量挑战", @"detail": @"查询是否未开启（自动开启）并领取待领奖励", @"icon": @"figure.fencing", @"action": @"pvp"},
+        @{@"title": @"立即执行神奇海洋监控", @"detail": @"清理海域垃圾、收海洋能量球与拼图", @"icon": @"water.waves", @"action": @"ocean"},
+    ];
+    NSArray<NSString *> *icons = @[@"arrow.clockwise", @"person.fill", @"drop.fill", @"bird.fill", @"building.2.fill", @"gift.fill", @"figure.fencing", @"water.waves"];
+    for (NSUInteger i = 0; i < items.count; i++) {
+        NSDictionary *it = items[i];
+        UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
+        afGlassCard(btn, 18);
+        btn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        btn.accessibilityIdentifier = it[@"action"];
+        btn.accessibilityLabel = [NSString stringWithFormat:@"%@：%@", it[@"title"], it[@"detail"]];
+        btn.translatesAutoresizingMaskIntoConstraints = NO;
+        [btn addTarget:self action:@selector(runManualAction:) forControlEvents:UIControlEventTouchUpInside];
+        UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icons[i] ?: @"play.fill"]];
+        icon.tintColor = afDeepTeal();
+        icon.contentMode = UIViewContentModeScaleAspectFit;
+        icon.userInteractionEnabled = NO;
+        icon.translatesAutoresizingMaskIntoConstraints = NO;
+        UILabel *title = [[UILabel alloc] init];
+        title.text = it[@"title"];
+        title.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightSemibold];
+        title.textColor = afInkColor();
+        title.userInteractionEnabled = NO;
+        title.translatesAutoresizingMaskIntoConstraints = NO;
+        UILabel *detail = [[UILabel alloc] init];
+        detail.text = it[@"detail"];
+        detail.font = [UIFont systemFontOfSize:11.5];
+        detail.textColor = afMutedColor();
+        detail.numberOfLines = 0;
+        detail.userInteractionEnabled = NO;
+        detail.translatesAutoresizingMaskIntoConstraints = NO;
+        [btn addSubview:icon]; [btn addSubview:title]; [btn addSubview:detail];
+        [NSLayoutConstraint activateConstraints:@[
+            [icon.leadingAnchor constraintEqualToAnchor:btn.leadingAnchor constant:14],
+            [icon.centerYAnchor constraintEqualToAnchor:btn.centerYAnchor],
+            [icon.widthAnchor constraintEqualToConstant:20], [icon.heightAnchor constraintEqualToConstant:20],
+            [title.topAnchor constraintEqualToAnchor:btn.topAnchor constant:12],
+            [title.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:12],
+            [title.trailingAnchor constraintEqualToAnchor:btn.trailingAnchor constant:-14],
+            [detail.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:3],
+            [detail.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+            [detail.trailingAnchor constraintEqualToAnchor:title.trailingAnchor],
+            [detail.bottomAnchor constraintEqualToAnchor:btn.bottomAnchor constant:-12],
+        ]];
+        [stack addArrangedSubview:btn];
+    }
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor constant:14],
+        [stack.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor constant:-16],
+        [stack.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor constant:-24],
+        [stack.widthAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.widthAnchor constant:-32],
+    ]];
+}
+
+- (void)runManualAction:(UIButton *)sender {
+    NSString *action = sender.accessibilityIdentifier;
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    NSString *label = sender.accessibilityLabel ?: action ?: @"手动操作";
+    NSRange colon = [label rangeOfString:@"："];
+    if (colon.location != NSNotFound) label = [label substringToIndex:colon.location];
+    if (!mgr.enableGlobalAutomation) {
+        afShowToast(@"全局自动化已关闭，无法执行手动操作");
+        [mgr recordStage:[NSString stringWithFormat:@"手动操作 · %@ 被跳过：全局自动化已关闭", label]];
+        return;
+    }
+    [mgr manualRunAction:action];
+    afShowToast([NSString stringWithFormat:@"已触发：%@", label]);
+}
+
+@end
+
+@implementation AntForestManorSettingsPanel
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"蚂蚁庄园设置";
+    afThemeApply(self);
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+    self.tableView.dataSource = self;
+    self.tableView.delegate = self;
+    self.tableView.backgroundColor = [UIColor clearColor];
+    self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.tableView];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.tableView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+    ]];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.tableView reloadData];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return section == 0 ? 4 : 2;
+}
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return section == 0 ? @"雇佣参数" : @"雇佣好友名单（按选择顺序）";
+}
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section == 1) {
+        AntForestManager *mgr = AntForestManager.sharedInstance;
+        NSArray<NSString *> *modes = @[@"名单优先（好友榜兜底）", @"仅指定名单", @"好友榜优先"];
+        NSInteger mode = mgr.manorHireMode;
+        if (mode < 0 || mode > 2) mode = 0;
+        return [NSString stringWithFormat:@"当前：%@ · 数量 %ld 只 · 模式「%@」· 饲料门槛 %ldg（0 不限制）· 名单 %lu 位\n饲料低于门槛（且至少需 50g）时不雇佣；失败自动尝试下一位。",
+                mgr.enableManorHire ? @"自动雇佣开" : @"自动雇佣关",
+                (long)MAX((NSInteger)1, MIN((NSInteger)2, mgr.manorHireCount)),
+                modes[mode], (long)MAX((NSInteger)0, mgr.manorHireMinFoodStock),
+                (unsigned long)mgr.manorHireFriendIds.count];
+    }
+    return nil;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"manorSettingsCell"];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"manorSettingsCell"];
+    cell.accessoryView = nil;
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+    cell.textLabel.textColor = afInkColor();
+    if (indexPath.section == 0) {
+        if (indexPath.row == 0) {
+            cell.textLabel.text = @"自动雇佣好友小鸡";
+            cell.detailTextLabel.text = nil;
+            cell.accessoryType = UITableViewCellAccessoryNone;
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            UISwitch *sw = [[UISwitch alloc] init];
+            sw.on = mgr.enableManorHire;
+            afStyleSwitch(sw);
+            [sw addTarget:self action:@selector(toggleHire:) forControlEvents:UIControlEventValueChanged];
+            cell.accessoryView = sw;
+        } else if (indexPath.row == 1) {
+            cell.textLabel.text = @"雇佣数量";
+            NSInteger c = mgr.manorHireCount;
+            if (c < 1 || c > 2) c = 2;
+            cell.detailTextLabel.text = [NSString stringWithFormat:@"%ld 只（可选 1–2 只）", (long)c];
+        } else if (indexPath.row == 2) {
+            cell.textLabel.text = @"雇佣模式";
+            NSArray<NSString *> *modes = @[@"名单优先（好友榜兜底）", @"仅指定名单", @"好友榜优先"];
+            NSInteger mode = mgr.manorHireMode;
+            if (mode < 0 || mode > 2) mode = 0;
+            cell.detailTextLabel.text = modes[mode];
+        } else {
+            cell.textLabel.text = @"最低饲料存量门槛";
+            NSInteger threshold = MAX((NSInteger)0, mgr.manorHireMinFoodStock);
+            cell.detailTextLabel.text = threshold == 0 ? @"0 g（不限制）" : [NSString stringWithFormat:@"%ld g", (long)threshold];
+        }
+    } else {
+        if (indexPath.row == 0) {
+            cell.textLabel.text = @"选择雇佣好友（按顺序）";
+            cell.detailTextLabel.text = [NSString stringWithFormat:@"已选 %lu 位", (unsigned long)mgr.manorHireFriendIds.count];
+        } else {
+            cell.textLabel.text = @"清空已选雇佣名单";
+            cell.textLabel.textColor = UIColor.systemRedColor;
+            cell.detailTextLabel.text = nil;
+            cell.accessoryType = UITableViewCellAccessoryNone;
+        }
+    }
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+    if (indexPath.section == 0) {
+        if (indexPath.row == 0) return;
+        if (indexPath.row == 1) {
+            NSArray<NSString *> *opts = @[@"1 只", @"2 只"];
+            NSInteger cur = MAX((NSInteger)1, MIN((NSInteger)2, mgr.manorHireCount)) - 1;
+            afPresentChoiceSheet(self, cell, @"雇佣数量", @"本轮最多雇佣多少只好友小鸡（1–2 只，默认 2 只）。", opts, cur, ^(NSInteger index) {
+                NSInteger count = index + 1;
+                mgr.manorHireCount = count;
+                [NSUserDefaults.standardUserDefaults setInteger:count forKey:@"manorHireCount"];
+                [mgr recordStage:[NSString stringWithFormat:@"蚂蚁庄园 · 雇佣数量已设为 %ld 只", (long)count]];
+                [self.tableView reloadData];
+                afShowToast([NSString stringWithFormat:@"雇佣数量已设为 %ld 只", (long)count]);
+            });
+        } else if (indexPath.row == 2) {
+            NSArray<NSString *> *opts = @[@"名单优先（不足时好友榜兜底）", @"仅指定名单（不启用好友榜）", @"好友榜优先"];
+            NSInteger cur = mgr.manorHireMode;
+            if (cur < 0 || cur > 2) cur = 0;
+            afPresentChoiceSheet(self, cell, @"雇佣模式", @"指定名单始终按选择顺序依次探测，失败自动尝试下一位。", opts, cur, ^(NSInteger index) {
+                mgr.manorHireMode = index;
+                [NSUserDefaults.standardUserDefaults setInteger:index forKey:@"manorHireMode"];
+                [mgr recordStage:[NSString stringWithFormat:@"蚂蚁庄园 · 雇佣模式已设为「%@」", opts[index]]];
+                [self.tableView reloadData];
+                afShowToast([NSString stringWithFormat:@"雇佣模式：%@", opts[index]]);
+            });
+        } else if (indexPath.row == 3) {
+            NSInteger cur = MAX((NSInteger)0, mgr.manorHireMinFoodStock);
+            afPresentTextInput(self, @"最低饲料存量门槛", @"饲料低于该数值时不雇佣小鸡；设置为 0 表示不限制（至少需 50g 才够雇佣）。", [NSString stringWithFormat:@"%ld", (long)cur], @"例如 50 或 0", ^(NSString *text) {
+                NSInteger val = text.integerValue;
+                if (val < 0) val = 0;
+                if (val > 100000) val = 100000;
+                mgr.manorHireMinFoodStock = val;
+                [NSUserDefaults.standardUserDefaults setInteger:val forKey:@"manorHireMinFoodStock"];
+                [mgr recordStage:[NSString stringWithFormat:@"蚂蚁庄园 · 最低饲料门槛已设为 %ldg%@", (long)val, val == 0 ? @"（不限制）" : @""]];
+                [self.tableView reloadData];
+                afShowToast(val == 0 ? @"饲料门槛已设为不限制" : [NSString stringWithFormat:@"饲料门槛已设为 %ldg", (long)val]);
+            });
+        }
+    } else {
+        if (indexPath.row == 0) {
+            afPushCard(self, [[AntForestManorHirePanel alloc] init]);
+        } else {
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"清空已选雇佣名单？" message:@"清空后若模式为名单优先或好友榜优先，将从庄园好友榜自动雇佣。" preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+            [alert addAction:[UIAlertAction actionWithTitle:@"清空名单" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
+                mgr.manorHireFriendIds = @[];
+                [NSUserDefaults.standardUserDefaults setObject:@[] forKey:@"manorHireFriendIds"];
+                [NSUserDefaults.standardUserDefaults synchronize];
+                [mgr recordStage:@"蚂蚁庄园 · 已清空指定雇佣好友名单"];
+                [self.tableView reloadData];
+                afShowToast(@"已清空雇佣名单");
+            }]];
+            [self presentViewController:alert animated:YES completion:nil];
+        }
+    }
+}
+
+- (void)toggleHire:(UISwitch *)sender {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    mgr.enableManorHire = sender.on;
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableManorHire"];
+    [NSUserDefaults.standardUserDefaults synchronize];
+    if (!sender.on) [mgr cancelManorHireScan];
+    [mgr recordStage:[NSString stringWithFormat:@"蚂蚁庄园 · 自动雇佣好友小鸡已%@", sender.on ? @"开启" : @"关闭"]];
+    [self.tableView reloadData];
+    afShowToast(sender.on ? @"自动雇佣已开启" : @"自动雇佣已关闭");
+}
+
+@end
+
+@implementation AntForestReviveSettingsPanel
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"自动复活设置";
+    afThemeApply(self);
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+    self.tableView.dataSource = self;
+    self.tableView.delegate = self;
+    self.tableView.backgroundColor = [UIColor clearColor];
+    self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.tableView];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.tableView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+    ]];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.tableView reloadData];
+}
+
+- (NSString *)startTimeString {
+    NSString *t = [NSUserDefaults.standardUserDefaults stringForKey:@"reviveStartTime"];
+    return t.length ? t : @"06:00";
+}
+- (NSString *)endTimeString {
+    NSString *t = [NSUserDefaults.standardUserDefaults stringForKey:@"reviveEndTime"];
+    return t.length ? t : @"23:59";
+}
+- (NSInteger)limitValue {
+    NSInteger lim = [NSUserDefaults.standardUserDefaults integerForKey:@"reviveDailyLimit"];
+    if (lim <= 0) lim = 6;
+    return lim;
+}
+
+- (BOOL)isValidHHMM:(NSString *)str {
+    if (str.length == 0) return NO;
+    NSArray<NSString *> *parts = [str componentsSeparatedByString:@":"];
+    if (parts.count != 2 || parts[0].length < 1 || parts[0].length > 2 || parts[1].length != 2) return NO;
+    NSCharacterSet *nonDigit = [[NSCharacterSet decimalDigitCharacterSet] invertedSet];
+    if ([parts[0] rangeOfCharacterFromSet:nonDigit].location != NSNotFound) return NO;
+    if ([parts[1] rangeOfCharacterFromSet:nonDigit].location != NSNotFound) return NO;
+    return ([parts[0] integerValue] >= 0 && [parts[0] integerValue] <= 23 && [parts[1] integerValue] >= 0 && [parts[1] integerValue] <= 59);
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 0 ? 3 : 1; }
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return section == 0 ? @"生效时段与开关" : @"每日上限";
+}
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section == 1) {
+        AntForestManager *mgr = AntForestManager.sharedInstance;
+        NSArray *todayRevived = [[NSUserDefaults standardUserDefaults] arrayForKey:@"autoReviveSuccessFriendsToday"];
+        return [NSString stringWithFormat:@"当前：%@ · 生效时段 %@–%@（支持跨午夜）· 每日最多 %ld 位 · 今日已成功复活 %lu 位。\n只复活好友即将过期的能量球，不受任务总闸和静默时段影响，只受账号风控约束。",
+                mgr.enableAutoRevive ? @"已开启" : @"已关闭", [self startTimeString], [self endTimeString],
+                (long)[self limitValue], (unsigned long)([todayRevived isKindOfClass:NSArray.class] ? todayRevived.count : 0)];
+    }
+    return nil;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"reviveSettingsCell"];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"reviveSettingsCell"];
+    cell.accessoryView = nil;
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+    cell.textLabel.textColor = afInkColor();
+    if (indexPath.section == 0) {
+        if (indexPath.row == 0) {
+            cell.textLabel.text = @"自动复活好友过期能量";
+            cell.detailTextLabel.text = nil;
+            cell.accessoryType = UITableViewCellAccessoryNone;
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            UISwitch *sw = [[UISwitch alloc] init];
+            sw.on = AntForestManager.sharedInstance.enableAutoRevive;
+            afStyleSwitch(sw);
+            [sw addTarget:self action:@selector(toggleRevive:) forControlEvents:UIControlEventValueChanged];
+            cell.accessoryView = sw;
+        } else if (indexPath.row == 1) {
+            cell.textLabel.text = @"开始时刻";
+            cell.detailTextLabel.text = [self startTimeString];
+        } else {
+            cell.textLabel.text = @"结束时刻";
+            cell.detailTextLabel.text = [self endTimeString];
+        }
+    } else {
+        cell.textLabel.text = @"每日最多复活";
+        cell.detailTextLabel.text = [NSString stringWithFormat:@"%ld 位", (long)[self limitValue]];
+    }
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section == 0 && indexPath.row == 0) return;
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+    if (indexPath.section == 0) {
+        BOOL isStart = (indexPath.row == 1);
+        NSString *current = isStart ? [self startTimeString] : [self endTimeString];
+        NSString *key = isStart ? @"reviveStartTime" : @"reviveEndTime";
+        afPresentTextInput(self, isStart ? @"复活开始时刻" : @"复活结束时刻", @"格式 HH:mm（24 小时制，如 06:00）；支持跨午夜（如 23:00~06:00）。", current, @"HH:mm", ^(NSString *text) {
+            if (![self isValidHHMM:text]) {
+                afShowToast(@"时间格式不正确，请输入 HH:mm");
+                return;
+            }
+            if (isStart) mgr.reviveStartTime = text; else mgr.reviveEndTime = text;
+            [NSUserDefaults.standardUserDefaults setObject:text forKey:key];
+            [NSUserDefaults.standardUserDefaults synchronize];
+            [mgr recordStage:[NSString stringWithFormat:@"自动复活 · %@设置为 %@（生效时段 %@–%@，每日最多 %ld 位）", isStart ? @"开始时刻" : @"结束时刻", text, [self startTimeString], [self endTimeString], (long)[self limitValue]]];
+            [self.tableView reloadData];
+            afShowToast([NSString stringWithFormat:@"已设置为 %@", text]);
+        });
+    } else {
+        NSArray<NSNumber *> *limits = @[@3, @6, @10, @15, @20];
+        NSMutableArray<NSString *> *opts = [NSMutableArray array];
+        NSInteger cur = 1;
+        for (NSInteger i = 0; i < (NSInteger)limits.count; i++) {
+            [opts addObject:[NSString stringWithFormat:@"%ld 位", (long)[limits[i] integerValue]]];
+            if ([limits[i] integerValue] == [self limitValue]) cur = i;
+        }
+        afPresentChoiceSheet(self, cell, @"每日最多复活", @"超过上限后当天不再复活好友能量，次日自动归零。", opts, cur, ^(NSInteger index) {
+            NSInteger val = [limits[index] integerValue];
+            mgr.reviveDailyLimit = val;
+            [NSUserDefaults.standardUserDefaults setInteger:val forKey:@"reviveDailyLimit"];
+            [NSUserDefaults.standardUserDefaults synchronize];
+            [mgr recordStage:[NSString stringWithFormat:@"自动复活 · 每日上限设置为 %ld 位", (long)val]];
+            [self.tableView reloadData];
+            afShowToast([NSString stringWithFormat:@"每日上限已设为 %ld 位", (long)val]);
+        });
+    }
+}
+
+- (void)toggleRevive:(UISwitch *)sender {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    mgr.enableAutoRevive = sender.on;
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableAutoRevive"];
+    [NSUserDefaults.standardUserDefaults synchronize];
+    [mgr recordStage:[NSString stringWithFormat:@"自动复活 · 已%@（%@–%@，每日最多 %ld 位）", sender.on ? @"开启" : @"关闭", [self startTimeString], [self endTimeString], (long)[self limitValue]]];
+    [self.tableView reloadData];
+    afShowToast(sender.on ? @"自动复活已开启" : @"自动复活已关闭");
+}
+
+@end
+
+@implementation AFKeepAliveCenterPanel
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"常驻后台与真后台状态";
+    afThemeApply(self);
+    UIScrollView *scrollView = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+    scrollView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    scrollView.alwaysBounceVertical = YES;
+    [self.view addSubview:scrollView];
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 12;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [scrollView addSubview:stack];
+
+    UIView *keepCard = [self cardWithTitle:@"常驻后台（真后台保活）" detail:@"通过 3 段静音 WAV 循环播放保持支付宝后台存活；开启后绿叶右上角显示绿点，长按绿叶也可切换。" switchControl:&_keepAliveSwitch action:@selector(toggleKeepAlive:)];
+    [stack addArrangedSubview:keepCard];
+
+    UIView *schedCard = [self cardWithTitle:@"定时关闭真后台" detail:@"到达设定时刻自动关闭保活（只停真后台，不改变全局自动化开关）。" switchControl:&_scheduledSwitch action:@selector(toggleScheduledOff:)];
+    [stack addArrangedSubview:schedCard];
+
+    UIButton *timeRow = [UIButton buttonWithType:UIButtonTypeSystem];
+    afGlassCard(timeRow, 18);
+    timeRow.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    timeRow.translatesAutoresizingMaskIntoConstraints = NO;
+    [timeRow addTarget:self action:@selector(changeScheduledTime) forControlEvents:UIControlEventTouchUpInside];
+    UIImageView *clockIcon = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"clock.fill"] ?: [UIImage systemImageNamed:@"clock.fill"]];
+    clockIcon.tintColor = afDeepTeal();
+    clockIcon.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *timeTitle = [[UILabel alloc] init];
+    timeTitle.text = @"定时关闭时刻";
+    timeTitle.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightSemibold];
+    timeTitle.textColor = afInkColor();
+    timeTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *timeDetail = [[UILabel alloc] init];
+    timeDetail.font = [UIFont systemFontOfSize:11.5];
+    timeDetail.textColor = afMutedColor();
+    timeDetail.numberOfLines = 0;
+    timeDetail.translatesAutoresizingMaskIntoConstraints = NO;
+    self.scheduledDetailLabel = timeDetail;
+    [timeRow addSubview:clockIcon]; [timeRow addSubview:timeTitle]; [timeRow addSubview:timeDetail];
+    [NSLayoutConstraint activateConstraints:@[
+        [clockIcon.leadingAnchor constraintEqualToAnchor:timeRow.leadingAnchor constant:16],
+        [clockIcon.centerYAnchor constraintEqualToAnchor:timeRow.centerYAnchor],
+        [clockIcon.widthAnchor constraintEqualToConstant:20], [clockIcon.heightAnchor constraintEqualToConstant:20],
+        [timeTitle.topAnchor constraintEqualToAnchor:timeRow.topAnchor constant:12],
+        [timeTitle.leadingAnchor constraintEqualToAnchor:clockIcon.trailingAnchor constant:12],
+        [timeTitle.trailingAnchor constraintEqualToAnchor:timeRow.trailingAnchor constant:-14],
+        [timeDetail.topAnchor constraintEqualToAnchor:timeTitle.bottomAnchor constant:3],
+        [timeDetail.leadingAnchor constraintEqualToAnchor:timeTitle.leadingAnchor],
+        [timeDetail.trailingAnchor constraintEqualToAnchor:timeTitle.trailingAnchor],
+        [timeDetail.bottomAnchor constraintEqualToAnchor:timeRow.bottomAnchor constant:-12],
+    ]];
+    [stack addArrangedSubview:timeRow];
+
+    UIView *statusCard = [[UIView alloc] init];
+    afGlassCard(statusCard, 20);
+    statusCard.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *statusTitle = [[UILabel alloc] init];
+    statusTitle.text = @"后台状态自检（真后台诊断）";
+    statusTitle.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
+    statusTitle.textColor = afInkColor();
+    statusTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    self.statusTextView = [[UITextView alloc] init];
+    self.statusTextView.editable = NO;
+    self.statusTextView.selectable = YES;
+    self.statusTextView.scrollEnabled = NO;
+    self.statusTextView.backgroundColor = [UIColor clearColor];
+    self.statusTextView.font = [UIFont monospacedSystemFontOfSize:11.5 weight:UIFontWeightRegular];
+    self.statusTextView.textColor = afInkColor();
+    self.statusTextView.textContainerInset = UIEdgeInsetsZero;
+    self.statusTextView.textContainer.lineFragmentPadding = 0;
+    self.statusTextView.translatesAutoresizingMaskIntoConstraints = NO;
+    [statusCard addSubview:statusTitle]; [statusCard addSubview:self.statusTextView];
+    [NSLayoutConstraint activateConstraints:@[
+        [statusTitle.topAnchor constraintEqualToAnchor:statusCard.topAnchor constant:14],
+        [statusTitle.leadingAnchor constraintEqualToAnchor:statusCard.leadingAnchor constant:14],
+        [statusTitle.trailingAnchor constraintEqualToAnchor:statusCard.trailingAnchor constant:-14],
+        [self.statusTextView.topAnchor constraintEqualToAnchor:statusTitle.bottomAnchor constant:8],
+        [self.statusTextView.leadingAnchor constraintEqualToAnchor:statusCard.leadingAnchor constant:14],
+        [self.statusTextView.trailingAnchor constraintEqualToAnchor:statusCard.trailingAnchor constant:-14],
+        [self.statusTextView.bottomAnchor constraintEqualToAnchor:statusCard.bottomAnchor constant:-12],
+    ]];
+    [stack addArrangedSubview:statusCard];
+
+    [stack addArrangedSubview:[self actionButtonWithTitle:@"立即自检一次" icon:@"checkmark.shield.fill" action:@selector(runCheckNow)]];
+    [stack addArrangedSubview:[self actionButtonWithTitle:@"立即执行定时关闭检查" icon:@"clock.badge.checkmark.fill" action:@selector(runShutdownCheckNow)]];
+    [stack addArrangedSubview:[self actionButtonWithTitle:@"重建保活播放器并续播" icon:@"arrow.clockwise.circle.fill" action:@selector(rebuildPlayer)]];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor constant:14],
+        [stack.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor constant:-16],
+        [stack.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor constant:-24],
+        [stack.widthAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.widthAnchor constant:-32],
+    ]];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshStatus) name:@"AFKeepAliveStatusUpdated" object:nil];
+    [self refreshAll];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (UIView *)cardWithTitle:(NSString *)title detail:(NSString *)detail switchControl:(UISwitch **)switchOut action:(SEL)action {
+    UIView *card = [[UIView alloc] init];
+    afGlassCard(card, 18);
+    card.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *titleLabel = [[UILabel alloc] init];
+    titleLabel.text = title;
+    titleLabel.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightSemibold];
+    titleLabel.textColor = afInkColor();
+    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *detailLabel = [[UILabel alloc] init];
+    detailLabel.text = detail;
+    detailLabel.font = [UIFont systemFontOfSize:11.5];
+    detailLabel.textColor = afMutedColor();
+    detailLabel.numberOfLines = 2;
+    detailLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    UISwitch *sw = [[UISwitch alloc] init];
+    afStyleSwitch(sw);
+    [sw addTarget:self action:action forControlEvents:UIControlEventValueChanged];
+    sw.translatesAutoresizingMaskIntoConstraints = NO;
+    if (switchOut) *switchOut = sw;
+    [card addSubview:titleLabel]; [card addSubview:detailLabel]; [card addSubview:sw];
+    [NSLayoutConstraint activateConstraints:@[
+        [titleLabel.topAnchor constraintEqualToAnchor:card.topAnchor constant:12],
+        [titleLabel.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
+        [titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:sw.leadingAnchor constant:-8],
+        [detailLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:3],
+        [detailLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
+        [detailLabel.trailingAnchor constraintLessThanOrEqualToAnchor:sw.leadingAnchor constant:-8],
+        [detailLabel.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12],
+        [sw.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
+        [sw.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
+    ]];
+    return card;
+}
+
+- (UIButton *)actionButtonWithTitle:(NSString *)title icon:(NSString *)icon action:(SEL)action {
+    UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
+    afGlassCard(btn, 16);
+    btn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    btn.translatesAutoresizingMaskIntoConstraints = NO;
+    [btn setTitle:[NSString stringWithFormat:@"  %@", title] forState:UIControlStateNormal];
+    [btn setTitleColor:afDeepTeal() forState:UIControlStateNormal];
+    btn.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    [btn setImage:[UIImage systemImageNamed:icon] forState:UIControlStateNormal];
+    btn.tintColor = afDeepTeal();
+    btn.contentEdgeInsets = UIEdgeInsetsMake(12, 14, 12, 14);
+    [btn addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    [btn.heightAnchor constraintEqualToConstant:48].active = YES;
+    return btn;
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self refreshAll];
+}
+
+- (void)updateScheduledDetail {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    NSString *time = [d stringForKey:kKeepAliveScheduledTimeKey];
+    if (!time.length) time = @"23:00";
+    NSString *last = [d stringForKey:kKeepAliveScheduledLastDayKey];
+    BOOL on = [d boolForKey:kKeepAliveScheduledEnabledKey];
+    self.scheduledDetailLabel.text = [NSString stringWithFormat:@"%@ · 每日 %@ 自动关闭真后台；上次执行：%@", on ? @"已开启" : @"已关闭", time, last.length ? last : @"尚未执行"];
+}
+
+- (void)refreshAll {
+    self.keepAliveSwitch.on = sKeepAliveRequested;
+    self.scheduledSwitch.on = [NSUserDefaults.standardUserDefaults boolForKey:kKeepAliveScheduledEnabledKey];
+    [self updateScheduledDetail];
+    [self refreshStatus];
+}
+
+- (void)refreshStatus {
+    self.statusTextView.text = keepAliveStatusReport();
+}
+
+- (void)toggleKeepAlive:(UISwitch *)sender {
+    if (sender.on && !AntForestManager.sharedInstance.enableGlobalAutomation) {
+        sender.on = NO;
+        afShowToast(@"全局自动化已关闭，请先开启全局自动化");
+        return;
+    }
+    keepAliveApply(sender.on, YES);
+    [self refreshAll];
+}
+
+- (void)toggleScheduledOff:(UISwitch *)sender {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d setBool:sender.on forKey:kKeepAliveScheduledEnabledKey];
+    if (sender.on) [d removeObjectForKey:kKeepAliveScheduledLastDayKey];
+    [d synchronize];
+    keepAliveLogEvent([NSString stringWithFormat:@"定时关闭真后台已%@", sender.on ? @"开启" : @"关闭"]);
+    [AntForestManager.sharedInstance recordStage:[NSString stringWithFormat:@"真后台 · 定时关闭已%@", sender.on ? @"开启" : @"关闭"]];
+    [self updateScheduledDetail];
+    afShowToast(sender.on ? @"定时关闭真后台已开启" : @"定时关闭真后台已关闭");
+}
+
+- (void)changeScheduledTime {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    NSString *cur = [d stringForKey:kKeepAliveScheduledTimeKey];
+    if (!cur.length) cur = @"23:00";
+    afPresentTimePicker(self, @"定时关闭真后台", cur, ^(NSString *newTime) {
+        NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+        [ud setObject:newTime forKey:kKeepAliveScheduledTimeKey];
+        [ud removeObjectForKey:kKeepAliveScheduledLastDayKey];
+        [ud synchronize];
+        keepAliveLogEvent([NSString stringWithFormat:@"定时关闭真后台时间已修改为 %@", newTime]);
+        [AntForestManager.sharedInstance recordStage:[NSString stringWithFormat:@"真后台 · 定时关闭时刻已设为 %@", newTime]];
+        [self updateScheduledDetail];
+        afShowToast([NSString stringWithFormat:@"已设置每日 %@ 关闭真后台", newTime]);
+    });
+}
+
+- (void)runCheckNow {
+    keepAliveLogEvent(@"已手动执行一次真后台自检");
+    [self refreshStatus];
+    afShowToast(@"已执行一次真后台自检，状态已刷新");
+}
+
+- (void)runShutdownCheckNow {
+    keepAliveRunScheduledCheckNow();
+    [self refreshStatus];
+}
+
+- (void)rebuildPlayer {
+    keepAliveAudioStop();
+    keepAliveAudioStart();
+    keepAliveLogEvent(@"已手动重建保活播放器并续播");
+    [self refreshStatus];
+    afShowToast(sKeepAliveRequested ? @"保活播放器已重建并续播" : @"常驻后台当前未开启，已重置播放器");
+}
+
+@end
 
 static id unarchiveDataSafe(NSData *data, Class primaryClass) {
     if (!data) return nil;
@@ -4775,10 +6977,10 @@ static id unarchiveDataSafe(NSData *data, Class primaryClass) {
 static void initializeManager(void) {
     AntForestManager *manager = [AntForestManager sharedInstance];
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    NSData *bubbles = [defaults objectForKey:@"friendsBubbles"];
-    NSData *names = [defaults objectForKey:@"friendsName"];
+    NSData *bubbles = [manager accountScopedDataForKey:@"friendsBubbles"];
+    NSData *names = [manager accountScopedDataForKey:@"friendsName"];
     NSData *logs = [defaults objectForKey:@"logRecord"];
-    NSData *ranks = [defaults objectForKey:@"cachedFriendsRank"];
+    NSData *ranks = [manager accountScopedDataForKey:@"cachedFriendsRank"];
     manager.friendsBubbles = [unarchiveDataSafe(bubbles, NSDictionary.class) mutableCopy] ?: [NSMutableDictionary dictionary];
     manager.friendsName = [unarchiveDataSafe(names, NSDictionary.class) mutableCopy] ?: [NSMutableDictionary dictionary];
     manager.friendsRank = [unarchiveDataSafe(ranks, NSDictionary.class) mutableCopy] ?: [NSMutableDictionary dictionary];
@@ -4826,6 +7028,33 @@ static void initializeManager(void) {
     manager.quietWindow1End = [defaults objectForKey:@"quietWindow1End"] != nil ? [defaults stringForKey:@"quietWindow1End"] : @"00:30";
     manager.quietWindow2Start = [defaults objectForKey:@"quietWindow2Start"] != nil ? [defaults stringForKey:@"quietWindow2Start"] : @"07:00";
     manager.quietWindow2End = [defaults objectForKey:@"quietWindow2End"] != nil ? [defaults stringForKey:@"quietWindow2End"] : @"07:30";
+    manager.quietWindow3Start = [defaults objectForKey:@"quietWindow3Start"] != nil ? [defaults stringForKey:@"quietWindow3Start"] : @"12:00";
+    manager.quietWindow3End = [defaults objectForKey:@"quietWindow3End"] != nil ? [defaults stringForKey:@"quietWindow3End"] : @"13:00";
+    manager.enableQuietWindow1 = [defaults objectForKey:@"enableQuietWindow1"] != nil ? [defaults boolForKey:@"enableQuietWindow1"] : YES;
+    manager.enableQuietWindow2 = [defaults objectForKey:@"enableQuietWindow2"] != nil ? [defaults boolForKey:@"enableQuietWindow2"] : YES;
+    manager.enableQuietWindow3 = [defaults objectForKey:@"enableQuietWindow3"] != nil ? [defaults boolForKey:@"enableQuietWindow3"] : NO;
+    manager.enableGlobalAutomation = [defaults objectForKey:@"enableGlobalAutomation"] != nil ? [defaults boolForKey:@"enableGlobalAutomation"] : YES;
+    manager.enableDailyTasks = [defaults objectForKey:@"enableDailyTasks"] != nil ? [defaults boolForKey:@"enableDailyTasks"] : YES;
+    manager.enableLateNightThrottle = [defaults objectForKey:@"enableLateNightThrottle"] != nil ? [defaults boolForKey:@"enableLateNightThrottle"] : YES;
+    manager.enableScheduledGlobalShutdown = [defaults boolForKey:@"enableScheduledGlobalShutdown"];
+    manager.scheduledGlobalShutdownTime = [defaults stringForKey:@"scheduledGlobalShutdownTime"] ?: @"23:00";
+    NSInteger logLimitInit = [defaults integerForKey:@"logRetentionLimit"];
+    if (logLimitInit < 50 || logLimitInit > 2000) logLimitInit = 200;
+    manager.logRetentionLimit = logLimitInit;
+    manager.reviveStartTime = [defaults stringForKey:@"reviveStartTime"] ?: @"06:00";
+    manager.reviveEndTime = [defaults stringForKey:@"reviveEndTime"] ?: @"23:59";
+    NSInteger reviveLimitInit = [defaults integerForKey:@"reviveDailyLimit"];
+    if (reviveLimitInit <= 0 || reviveLimitInit > 50) reviveLimitInit = 6;
+    manager.reviveDailyLimit = reviveLimitInit;
+    NSInteger manorHireCountInit = [defaults integerForKey:@"manorHireCount"];
+    if (manorHireCountInit < 1 || manorHireCountInit > 2) manorHireCountInit = 2;
+    manager.manorHireCount = manorHireCountInit;
+    NSInteger manorHireModeInit = [defaults integerForKey:@"manorHireMode"];
+    if (manorHireModeInit < 0 || manorHireModeInit > 2) manorHireModeInit = 0;
+    manager.manorHireMode = manorHireModeInit;
+    NSInteger manorHireMinFoodInit = [defaults integerForKey:@"manorHireMinFoodStock"];
+    if (manorHireMinFoodInit < 0) manorHireMinFoodInit = 0;
+    manager.manorHireMinFoodStock = manorHireMinFoodInit;
     manager.enableLoveTreeDonate = [defaults objectForKey:@"enableLoveTreeDonate"] ? [defaults boolForKey:@"enableLoveTreeDonate"] : YES;
     manager.enableLoveTreeAutoClaim = [defaults objectForKey:@"enableLoveTreeAutoClaim"] ? [defaults boolForKey:@"enableLoveTreeAutoClaim"] : YES;
     manager.loveTreeLearnedOperationType = [defaults stringForKey:@"loveTreeLearnedOperationType"];
@@ -4862,9 +7091,12 @@ static void initializeManager(void) {
     };
     probeAndRestoreForestBridge();
     [manager recordStage:[NSString stringWithFormat:@"诊断 · 初始化：自动=%d，循环=%d", manager.enableAutoCollect, manager.enableBackgroundLoop]];
-    if (manager.enableAutoCollect && manager.enableBackgroundLoop) [manager startAutoCollectTimerWithInterval:manager.collectInterval];
-    if (manager.enableAutoCollect) [manager startScheduledCollectTimer];
-    if (manager.enableAutoWater) [manager startScheduledWaterTimer];
+    [manager startScheduledGlobalShutdownTimer];
+    if (manager.enableGlobalAutomation) {
+        if (manager.enableAutoCollect && manager.enableBackgroundLoop) [manager startAutoCollectTimerWithInterval:manager.collectInterval];
+        if (manager.enableAutoCollect || manager.enableScheduledCollect) [manager startScheduledCollectTimer];
+        if (manager.enableAutoWater) [manager startScheduledWaterTimer];
+    }
 }
 
 static BOOL isSilentTransitTaskURL(NSURL *url) {
