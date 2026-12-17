@@ -4,38 +4,44 @@ set -eu
 root="$(dirname "$0")/.."
 source_file="$root/antforest/AntForestManager.m"
 entry_file="$root/PortEntry.m"
+readme_file="$root/README.md"
 
-echo "[1/5] Checking H5 visit helpers exist..."
-grep -Fq 'static NSString *afCleanTaskJumpUrl(NSString *jumpUrl)' "$source_file"
-grep -Fq 'static BOOL afIsManualOnlyRewardTask(NSString *title, NSString *taskType, NSString *jumpUrl)' "$source_file"
-grep -Fq 'static BOOL afLooksLikeH5VisitRewardTask(NSString *title, NSString *jumpUrl, NSString *btnText)' "$source_file"
+echo "[1/6] Checking reward/treasure task pipeline follows upstream v3.3.2 (no speculative skips)..."
+if grep -Fq 'afIsManualOnlyRewardTask' "$source_file"; then echo "FAIL: manual-only skip filter should be removed" >&2; exit 1; fi
+if grep -Fq 'afLooksLikeH5VisitRewardTask' "$source_file"; then echo "FAIL: 8s heuristic dwell should be removed" >&2; exit 1; fi
+if grep -Fq 'gCurrentExecutingTaskIsH5Visit' "$source_file"; then echo "FAIL: H5 visit flag should be removed" >&2; exit 1; fi
+if grep -Fq 'explicitBrowseSec = 8;' "$source_file"; then echo "FAIL: 8s dwell should be removed" >&2; exit 1; fi
+if grep -Fq 'afSilentTaskBridgeShimJS' "$source_file"; then echo "FAIL: AlipayJSBridge shim should be removed" >&2; exit 1; fi
+if grep -Fq 'AFSilentTaskBridgeHandler' "$source_file"; then echo "FAIL: silent web message handler should be removed" >&2; exit 1; fi
+if grep -Fq 'afRelaySilentTaskWebMessage' "$source_file"; then echo "FAIL: silent web relay should be removed" >&2; exit 1; fi
 
-echo "[2/5] Checking hidden WKWebView loads all task H5 links with AlipayJSBridge shim + relay..."
-grep -Fq 'afSilentBridge' "$source_file"
-grep -Fq 'afSilentTaskBridgeShimJS' "$source_file"
-grep -Fq 'afRelaySilentTaskWebMessage' "$source_file"
-grep -Fq 'sSilentTaskBridgeHandler = [[AFSilentTaskBridgeHandler alloc] init];' "$source_file"
-grep -Fq 'AFSilentTaskBridgeHandler : NSObject <WKScriptMessageHandler>' "$source_file"
-if grep -Fq 'BOOL isTaobaoOrDaoliu = [cleanUrl containsString:@"taobao.com"]' "$source_file"; then
-    echo "FAIL: hidden webview still restricted to taobao/daoliu only" >&2
-    exit 1
-fi
+echo "[2/6] Checking upstream silentlyPrefetchTaskUrl is restored (taobao/daoliu hidden webview only)..."
+grep -Fq 'static void silentlyPrefetchTaskUrl(NSString *jumpUrl)' "$source_file"
+grep -Fq 'BOOL isTaobaoOrDaoliu = [cleanUrl containsString:@"taobao.com"] || [cleanUrl containsString:@"starlink"] || [cleanUrl containsString:@"tmall.com"] || [cleanUrl containsString:@"goofish.com"]' "$source_file"
+grep -Fq 'sSilentTaskWebView = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 1, 1) configuration:config];' "$source_file"
 
-echo "[3/5] Checking default 8s dwell for browse-like H5 tasks and retry-safe H5 errors..."
-grep -Fq 'explicitBrowseSec = 8;' "$source_file"
-grep -Fq 'gCurrentExecutingTaskIsH5Visit' "$source_file"
-grep -Fq 'gCurrentExecutingTaskIsH5Visit && ![opType containsString:@"receiveTaskAward"]' "$source_file"
+echo "[3/6] Checking upstream task classification / dwell / retry rules are intact..."
+grep -Fq '常规逛一逛/浏览/去完成等即时任务，直接提交完成并领奖，无需停留15秒' "$source_file"
+grep -Fq 'if ([title containsString:@"惊喜市集"] || [upperType containsString:@"JINGXI"]) {' "$source_file"
+grep -Fq 'if ([lowerTitle containsString:@"安装"] || [lowerTitle containsString:@"下载"] ||' "$source_file"
+grep -Fq '[cleanTitle containsString:@"添加组件"] ||' "$source_file"
+grep -Fq '[cleanTitle containsString:@"给随机好友"]' "$source_file"
+grep -Fq 'if (![taskStatus isEqualToString:@"FINISHED"] && !isSafeRewardTask(taskType, taskTitle)) continue;' "$source_file"
+grep -Fq '当前有效%@任务已全部完成（已完成 %ld/%ld 项，其余 %ld 项需手动交互已跳过）' "$source_file"
 
-echo "[4/5] Checking manual-only filter and breakdown summary log..."
-grep -Fq 'afIsManualOnlyRewardTask(taskTitle, taskType, jumpUrl)' "$source_file"
-grep -Fq 'sceneManualTitles' "$source_file"
-grep -Fq 'sceneRiskTitles' "$source_file"
-grep -Fq '本轮任务调度结束（已完成 %ld/%ld 项）' "$source_file"
-grep -Fq '项需外部 App 或游戏内操作' "$source_file"
+echo "[4/6] Checking external-app tasks are no longer skipped before upstream tp-jump fallback..."
+if grep -Fq 'sceneManualTitles' "$source_file"; then echo "FAIL: manual title bucket should be removed" >&2; exit 1; fi
+grep -Fq 'isTpJumpCandidateV' "$source_file"
+grep -Fq 'enqueueTpJumpFallbackIfNeeded();' "$source_file"
+grep -Fq 'submitThirdPartyJumpMtopForJumpUrl:jumpUrl sceneCode:sceneCode taskType:taskType taskTitle:title bridge:bridge' "$source_file"
 
-echo "[5/5] Checking changelog records this round..."
-grep -Fq '【H5 浏览任务真实加载】' "$entry_file"
-grep -Fq '【外部 App 与游戏关卡任务归类】' "$entry_file"
-grep -Fq '【跳过原因分项日志】' "$entry_file"
+echo "[5/6] Checking earlier repeat-sign dedupe fix is preserved..."
+grep -Fq 'sLastSignSendAtByKey' "$source_file"
+grep -Fq 'dupSignIndexes' "$source_file"
 
-echo "All reward browse automation checks passed successfully!"
+echo "[6/6] Checking changelog and README record upstream alignment..."
+grep -Fq '【领奖励与森林寻宝对齐原版 v3.3.2】' "$entry_file"
+grep -Fq '领奖励 / 森林寻宝任务流程（对齐原版 v3.3.2）' "$readme_file"
+if grep -Fq '【H5 浏览任务真实加载】' "$entry_file"; then echo "FAIL: stale changelog entry remains" >&2; exit 1; fi
+
+echo "All reward/treasure upstream-alignment checks passed!"

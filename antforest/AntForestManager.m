@@ -13,19 +13,6 @@
 #import <objc/message.h>
 #import "Tool.h"
 
-@interface AntForestManager (AFSilentTaskWebRelay)
-- (void)afRelaySilentTaskWebMessage:(NSDictionary *)body;
-@end
-
-@interface AFSilentTaskBridgeHandler : NSObject <WKScriptMessageHandler>
-@end
-@implementation AFSilentTaskBridgeHandler
-- (void)userContentController:(WKUserContentController *)userContentController didReceiveScriptMessage:(WKScriptMessage *)message {
-    if (![message.body isKindOfClass:NSDictionary.class]) return;
-    [[AntForestManager sharedInstance] afRelaySilentTaskWebMessage:(NSDictionary *)message.body];
-}
-@end
-
 @implementation AntForestManager
 
 static AntForestManager *afm = nil;
@@ -2637,7 +2624,6 @@ static NSString *gCurrentExecutingTaskKey = nil;
 static NSString *gCurrentExecutingTaskTitle = nil;
 static NSString *gCurrentExecutingTaskAwardName = nil;
 static BOOL gCurrentExecutingTaskIsMultiStage = NO;
-static BOOL gCurrentExecutingTaskIsH5Visit = NO;
 static NSMutableDictionary<NSString *, NSNumber *> *gFarmTaskRetryCounts = nil;
 static NSMutableDictionary<NSString *, NSNumber *> *gVitalityTaskRetryCounts = nil;
 static NSMutableDictionary<NSString *, NSNumber *> *gLastTaskRightsTimes = nil;
@@ -2730,7 +2716,6 @@ static void initDailyTaskCache(void) {
             gCurrentExecutingTaskTitle = nil;
             gCurrentExecutingTaskAwardName = nil;
             gCurrentExecutingTaskIsMultiStage = NO;
-            gCurrentExecutingTaskIsH5Visit = NO;
             [defaults setObject:today forKey:@"vitality_task_cache_date"];
             [defaults setObject:@[] forKey:@"vitality_daily_completed"];
             [defaults setObject:@[] forKey:@"vitality_daily_failed"];
@@ -6411,128 +6396,54 @@ static const NSInteger kMaxFarmAutoRefreshRounds = 8;
 }
 
 static WKWebView *sSilentTaskWebView = nil;
-static NSString *sSilentTaskLastURL = nil;
-static NSTimeInterval sSilentTaskLastLoadAt = 0;
-
-static AFSilentTaskBridgeHandler *sSilentTaskBridgeHandler = nil;
-
-static NSString *afSilentTaskBridgeShimJS(void) {
-    return @"(function(){try{if(window.__afSilentShim)return;window.__afSilentShim=true;if(window.AlipayJSBridge)return;var seq=0;window.AlipayJSBridge={call:function(name,params,cb){if(typeof params==='function'){cb=params;params={};}try{if(name==='rpc'&&window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.afSilentBridge){var id='afjs_'+(++seq);window.webkit.messageHandlers.afSilentBridge.postMessage({type:'rpc',op:(params&&params.operationType)||'',requestData:(params&&params.requestData)||[],headers:(params&&params.headers)||{},cbId:id});}else if(typeof cb==='function'){cb({success:true});}}catch(e){if(typeof cb==='function'){try{cb({success:false});}catch(_){}}}},on:function(){},once:function(){},off:function(){},fireEvent:function(){},getSessionData:function(){}};var fire=function(){try{document.dispatchEvent(new Event('AlipayJSBridgeReady'));}catch(e){try{var ev=document.createEvent('Event');ev.initEvent('AlipayJSBridgeReady',true,true);document.dispatchEvent(ev);}catch(_){}}};fire();setTimeout(fire,120);setTimeout(fire,500);setTimeout(fire,1200);setTimeout(fire,2500);}catch(e){}})();";
-}
-
-static NSString *afCleanTaskJumpUrl(NSString *jumpUrl) {
-    if (![jumpUrl isKindOfClass:NSString.class] || !jumpUrl.length) return @"";
-    NSString *cur = jumpUrl;
-    for (int round = 0; round < 4; round++) {
-        NSString *lower = cur.lowercaseString;
-        if ([lower hasPrefix:@"http://"] || [lower hasPrefix:@"https://"]) return cur;
-        NSString *found = nil;
-        for (NSString *key in @[@"url=", @"targeturl=", @"h5url=", @"landingurl="]) {
-            NSRange kr = [lower rangeOfString:key];
-            if (kr.location == NSNotFound) continue;
-            NSString *sub = [cur substringFromIndex:kr.location + key.length];
-            NSRange amp = [sub rangeOfString:@"&"];
-            NSString *cand = (amp.location != NSNotFound) ? [sub substringToIndex:amp.location] : sub;
-            NSString *dec = [cand stringByRemovingPercentEncoding] ?: cand;
-            if (dec.length) { found = dec; break; }
-        }
-        if (!found.length) {
-            NSString *decWhole = [cur stringByRemovingPercentEncoding];
-            if (decWhole.length && ![decWhole isEqualToString:cur]) found = decWhole;
-        }
-        if (!found.length || [found isEqualToString:cur]) break;
-        cur = found;
-    }
-    NSString *lf = cur.lowercaseString;
-    if ([lf hasPrefix:@"http://"] || [lf hasPrefix:@"https://"]) return cur;
-    return @"";
-}
-
-// 必须跳转到外部 App、或需要在小游戏里真实通关/击杀/下单才能完成的任务（无法靠 RPC/浏览自动完成）
-static BOOL afIsManualOnlyRewardTask(NSString *title, NSString *taskType, NSString *jumpUrl) {
-    NSString *t = [title isKindOfClass:NSString.class] ? title : @"";
-    NSString *raw = [jumpUrl isKindOfClass:NSString.class] ? jumpUrl.lowercaseString : @"";
-    NSString *clean = afCleanTaskJumpUrl(jumpUrl).lowercaseString ?: @"";
-    NSArray<NSString *> *extWords = @[@"快手", @"今日头条", @"头条", @"抖音", @"美团", @"饿了么", @"拼多多", @"京东", @"微博", @"高德", @"滴滴", @"小红书"];
-    for (NSString *w in extWords) {
-        if ([t containsString:w]) return YES;
-    }
-    NSArray<NSString *> *extUrlKeys = @[@"kuaishou", @"snssdk", @"toutiao.com", @"douyin", @"meituan", @"ele.me", @"pinduoduo", @"jd.com", @"weibo", @"amap.com", @"didiglobal", @"tbopen://", @"taobao://"];
-    for (NSString *k in extUrlKeys) {
-        if ([raw containsString:k] || [clean containsString:k]) return YES;
-    }
-    BOOL hasBrowseHint = [t containsString:@"浏览"] || [t containsString:@"秒"] || [t containsString:@"抽1次"] || [t containsString:@"抽1 次"];
-    if (!hasBrowseHint) {
-        NSArray<NSString *> *hardGameWords = @[@"通过1关", @"通过一关", @"通关", @"闯关", @"击杀", @"船闸", @"完成1个订单", @"完成订单", @"完成首单", @"完成N个", @"达到第", @"升至", @"升级到"];
-        NSString *tl = t.lowercaseString;
-        for (NSString *w in hardGameWords) {
-            if ([tl containsString:w.lowercaseString]) return YES;
-        }
-    }
-    return NO;
-}
-
-// 没有写“浏览N秒”但属于 H5 页面浏览/逛逛/去参与类任务（服务端要求真实停留）
-static BOOL afLooksLikeH5VisitRewardTask(NSString *title, NSString *jumpUrl, NSString *btnText) {
-    NSString *clean = afCleanTaskJumpUrl(jumpUrl);
-    if (!clean.length) return NO;
-    NSString *cl = clean.lowercaseString;
-    NSArray<NSString *> *extUrlKeys = @[@"kuaishou", @"snssdk", @"toutiao.com", @"douyin", @"meituan", @"ele.me"];
-    for (NSString *k in extUrlKeys) {
-        if ([cl containsString:k]) return NO;
-    }
-    NSString *t = [title isKindOfClass:NSString.class] ? title : @"";
-    NSString *bt = [btnText isKindOfClass:NSString.class] ? btnText : @"";
-    NSArray<NSString *> *visitWords = @[@"逛", @"看看", @"看一看", @"浏览", @"去参与", @"继续看", @"市集", @"公益林", @"会员", @"鱼塘", @"日历", @"种树", @"寻宝", @"观看", @"视频", @"阅读", @"学习", @"搜一搜"];
-    for (NSString *w in visitWords) {
-        if ([t containsString:w] || [bt containsString:w]) return YES;
-    }
-    return NO;
-}
 
 static void silentlyPrefetchTaskUrl(NSString *jumpUrl) {
     if (!jumpUrl.length) return;
-    NSString *cleanUrl = afCleanTaskJumpUrl(jumpUrl);
-    if (![cleanUrl hasPrefix:@"http://"] && ![cleanUrl hasPrefix:@"https://"]) return;
-    NSURL *reqUrl = [NSURL URLWithString:cleanUrl];
-    if (!reqUrl) return;
-    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:reqUrl cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:8.0];
-    NSString *ua = @"Mozilla/5.0 (iPhone; CPU iPhone OS 16_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Nebula AlipayDefined(nt:WIFI,ws:393|759,fx:393|852) AliApp(AP/12.12.16.6000) AlipayClient/12.12.16.6000 Language/zh-Hans";
-    [req setValue:ua forHTTPHeaderField:@"User-Agent"];
-    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(__unused NSData *d, __unused NSURLResponse *res, __unused NSError *err){}] resume];
-
-    // 所有任务 H5 链接都在离屏静默 WKWebView 中真实加载（此前只加载淘宝/导流外链，支付宝 H5 只发了一次 HTTP 请求不执行脚本）：
-    // 任务页自己的停留计时/浏览打点/上报脚本跑起来，服务端才会把“逛逛/看看”计入完成。
-    // 严禁 pushWindow 弹窗，避免打断用户和唤起外部 App。
-    NSString *lowerClean = cleanUrl.lowercaseString;
-    NSArray<NSString *> *skipDomains = @[@"kuaishou", @"snssdk", @"toutiao.com", @"douyin", @"meituan.com", @"ele.me", @"pinduoduo", @"jd.com"];
-    for (NSString *k in skipDomains) {
-        if ([lowerClean containsString:k]) return;
-    }
-    dispatch_async(dispatch_get_main_queue(), ^{
-        @try {
-            NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
-            if ([sSilentTaskLastURL isEqualToString:cleanUrl] && now - sSilentTaskLastLoadAt < 5.0) return;
-            sSilentTaskLastURL = [cleanUrl copy];
-            sSilentTaskLastLoadAt = now;
-            if (!sSilentTaskWebView) {
-                WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
-                config.applicationNameForUserAgent = @"Nebula AlipayDefined(nt:WIFI,ws:393|759,fx:393|852) AliApp(AP/12.12.16.6000) AlipayClient/12.12.16.6000 Language/zh-Hans";
-                if (!sSilentTaskBridgeHandler) sSilentTaskBridgeHandler = [[AFSilentTaskBridgeHandler alloc] init];
-                WKUserContentController *ucc = [[WKUserContentController alloc] init];
-                [ucc addScriptMessageHandler:sSilentTaskBridgeHandler name:@"afSilentBridge"];
-                [ucc addUserScript:[[WKUserScript alloc] initWithSource:afSilentTaskBridgeShimJS() injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO]];
-                config.userContentController = ucc;
-                sSilentTaskWebView = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 390, 844) configuration:config];
-                sSilentTaskWebView.customUserAgent = ua;
-                sSilentTaskWebView.alpha = 0.01;
-                sSilentTaskWebView.hidden = YES;
-                sSilentTaskWebView.userInteractionEnabled = NO;
-                sSilentTaskWebView.navigationDelegate = [AntForestManager sharedInstance];
+    NSString *cleanUrl = jumpUrl;
+    if ([jumpUrl containsString:@"url="]) {
+        NSRange r = [jumpUrl rangeOfString:@"url="];
+        NSString *sub = [jumpUrl substringFromIndex:r.location + 4];
+        NSRange amp = [sub rangeOfString:@"&"];
+        if (amp.location != NSNotFound) {
+            NSString *candidate = [sub substringToIndex:amp.location];
+            NSString *dec = [candidate stringByRemovingPercentEncoding] ?: candidate;
+            if ([dec hasPrefix:@"http://"] || [dec hasPrefix:@"https://"]) {
+                cleanUrl = dec;
+            } else {
+                cleanUrl = [sub stringByRemovingPercentEncoding] ?: sub;
             }
-            [sSilentTaskWebView loadRequest:req];
-        } @catch (NSException *e) {}
-    });
+        } else {
+            cleanUrl = [sub stringByRemovingPercentEncoding] ?: sub;
+        }
+    }
+    if ([cleanUrl hasPrefix:@"http://"] || [cleanUrl hasPrefix:@"https://"]) {
+        NSURL *reqUrl = [NSURL URLWithString:cleanUrl];
+        if (reqUrl) {
+            NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:reqUrl cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:8.0];
+            NSString *ua = @"Mozilla/5.0 (iPhone; CPU iPhone OS 16_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Nebula AlipayDefined(nt:WIFI,ws:393|759,fx:393|852) AliApp(AP/12.12.16.6000) AlipayClient/12.12.16.6000 Language/zh-Hans";
+            [req setValue:ua forHTTPHeaderField:@"User-Agent"];
+            [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(__unused NSData *d, __unused NSURLResponse *res, __unused NSError *err){}] resume];
+            
+            // 针对淘宝/导流等需执行前端鉴权的外链，在离屏纯静默微型 WebView 中加载（严禁 pushWindow 弹窗以防唤起外部 App 与绿屏卡死）
+            BOOL isTaobaoOrDaoliu = [cleanUrl containsString:@"taobao.com"] || [cleanUrl containsString:@"starlink"] || [cleanUrl containsString:@"tmall.com"] || [cleanUrl containsString:@"goofish.com"] || [cleanUrl containsString:@"qiandao"] || [jumpUrl containsString:@"taobao"] || [jumpUrl containsString:@"starlink"];
+            if (isTaobaoOrDaoliu) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    @try {
+                        if (!sSilentTaskWebView) {
+                            WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
+                            config.applicationNameForUserAgent = @"Nebula AlipayDefined(nt:WIFI,ws:393|759,fx:393|852) AliApp(AP/12.12.16.6000) AlipayClient/12.12.16.6000 Language/zh-Hans";
+                            sSilentTaskWebView = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 1, 1) configuration:config];
+                            sSilentTaskWebView.customUserAgent = ua;
+                            sSilentTaskWebView.alpha = 0.01;
+                            sSilentTaskWebView.hidden = YES;
+                            sSilentTaskWebView.navigationDelegate = [AntForestManager sharedInstance];
+                        }
+                        [sSilentTaskWebView loadRequest:req];
+                    } @catch (NSException *e) {}
+                });
+            }
+        }
+    }
 }
 
 - (void)executeNextVitalityTask {
@@ -6550,7 +6461,6 @@ static void silentlyPrefetchTaskUrl(NSString *jumpUrl) {
                         vitalityTaskRunning = NO;
                         gCurrentExecutingTaskKey = nil;
                         gCurrentExecutingTaskIsMultiStage = NO;
-                        gCurrentExecutingTaskIsH5Visit = NO;
                     }
                     return;
                 }
@@ -6565,7 +6475,6 @@ static void silentlyPrefetchTaskUrl(NSString *jumpUrl) {
                     vitalityTaskRunning = NO;
                     gCurrentExecutingTaskKey = nil;
                     gCurrentExecutingTaskIsMultiStage = NO;
-                    gCurrentExecutingTaskIsH5Visit = NO;
                 }
                 return;
             }
@@ -6578,7 +6487,6 @@ static void silentlyPrefetchTaskUrl(NSString *jumpUrl) {
                     vitalityTaskRunning = NO;
                     gCurrentExecutingTaskKey = nil;
                     gCurrentExecutingTaskIsMultiStage = NO;
-                    gCurrentExecutingTaskIsH5Visit = NO;
                     NSSet<NSString *> *executedScenes = [sExecutedScenesInCurrentRound copy];
                     [sExecutedScenesInCurrentRound removeAllObjects];
                     
@@ -6787,8 +6695,6 @@ static void silentlyPrefetchTaskUrl(NSString *jumpUrl) {
             gCurrentExecutingTaskAwardName = awardName;
             BOOL isMultiIncomplete = isMultiStageIncompleteTask(title, 0, 0) || [item[@"isMultiStage"] boolValue];
             gCurrentExecutingTaskIsMultiStage = isMultiIncomplete;
-            NSString *precheckJump = [item[@"jumpUrl"] isKindOfClass:NSString.class] ? item[@"jumpUrl"] : @"";
-            gCurrentExecutingTaskIsH5Visit = ([action isEqualToString:@"browse"] && afCleanTaskJumpUrl(precheckJump).length > 0);
             
             if (taskKey.length) {
                 BOOL isDone = NO;
@@ -8143,11 +8049,6 @@ static NSInteger extractTaskBrowseSeconds(NSDictionary *baseInfo, NSDictionary *
                 // 旧版 antiep RPC 对导流/浏览/淘宝类任务不支持直接调用属于正常回包，已被 OpenGreen 覆盖，严禁误将任务加入失败黑名单
                 return;
             }
-            if (gCurrentExecutingTaskIsH5Visit && ![opType containsString:@"receiveTaskAward"]) {
-                // H5 浏览任务：applyTaskopengreen / finishTaskopengreen 返回“不支持 rpc 调用”不代表任务失败，
-                // 页面脚本自行上报完成后服务端即可计完成；交给重试上限与下一轮列表复核，不写入当日失败黑名单
-                return;
-            }
             NSString *moduleTag = ([resolvedKey containsString:@"FARM"] || [resolvedKey containsString:@"ORCHARD"]) ? @"芭芭农场" : (([resolvedKey containsString:@"DRAW"] || [resolvedKey containsString:@"LOTTERY"]) ? @"森林寻宝" : (([resolvedKey containsString:@"MONOPOLY"] || [resolvedKey containsString:@"HSDWY"]) ? @"新版保护地" : (([resolvedKey containsString:@"RESCUE"] || [resolvedKey containsString:@"OCEAN"]) ? @"神奇海洋" : ([resolvedKey containsString:@"AIFISH"] ? @"AI摸鱼" : (([resolvedKey containsString:@"ANTDODO"] || [resolvedKey containsString:@"DODO"]) ? @"神奇物种" : @"领奖励")))));
             BOOL alreadyFailed = NO;
             if (resolvedKey.length) {
@@ -8357,8 +8258,6 @@ static NSInteger extractTaskBrowseSeconds(NSDictionary *baseInfo, NSDictionary *
         NSInteger leyuanSkippedCount = 0;
         NSInteger sceneTotalCount = 0;
         NSInteger sceneDoneCount = 0;
-        NSMutableArray<NSString *> *sceneManualTitles = [NSMutableArray array];
-        NSMutableArray<NSString *> *sceneRiskTitles = [NSMutableArray array];
         
         for (id t in allTaskList) {
             if (![t isKindOfClass:NSDictionary.class]) continue;
@@ -8765,10 +8664,6 @@ static NSInteger extractTaskBrowseSeconds(NSDictionary *baseInfo, NSDictionary *
             } else {
                 BOOL isLeyuanOptionalItem = (leyuanTasks && [leyuanTasks containsObject:t]);
                 if (!hasPendingAward && ![taskStatus isEqualToString:@"CAN_RECEIVE"]) {
-                    if (!isLeyuanOptionalItem && ![taskStatus isEqualToString:@"FINISHED"] && afIsManualOnlyRewardTask(taskTitle, taskType, jumpUrl)) {
-                        if (sceneManualTitles.count < 12 && taskTitle.length) [sceneManualTitles addObject:taskTitle];
-                        continue;
-                    }
                     BOOL isLeyuanRealRisk = ([taskTitle containsString:@"充值"] || [taskTitle containsString:@"支付"] || [taskTitle containsString:@"下单"] || [taskTitle containsString:@"付款"] || [taskTitle containsString:@"购买"] || [taskTitle containsString:@"月卡"] || [taskTitle containsString:@"缴费"] || (([taskTitle containsString:@"完成"] || [taskTitle containsString:@"做"]) && [taskTitle containsString:@"订单"]) || ([taskTitle containsString:@"开"] && [taskTitle containsString:@"宝箱"]) || [taskType.lowercaseString containsString:@"top_up"] || [taskType.lowercaseString containsString:@"charge"]);
                     if (isLeyuanOptionalItem && !isLeyuanRealRisk) {
                         // 对齐 Sesame-GR queryOptionalPlay：绿洲乐园限时福利非充值/非交易类任务统一放行（走游戏中心无UI进入+finishTask+receiveTaskAwardopengreen）
@@ -8777,7 +8672,6 @@ static NSInteger extractTaskBrowseSeconds(NSDictionary *baseInfo, NSDictionary *
                             leyuanSkippedCount++;
                         }
                         if (![taskStatus isEqualToString:@"FINISHED"] && !isSafeRewardTask(taskType, taskTitle)) {
-                            if (!isLeyuanOptionalItem && sceneRiskTitles.count < 12 && taskTitle.length) [sceneRiskTitles addObject:taskTitle];
                             enqueueTpJumpFallbackIfNeeded();
                         }
                         if (![taskStatus isEqualToString:@"FINISHED"] && !isSafeRewardTask(taskType, taskTitle)) continue;
@@ -8810,14 +8704,6 @@ static NSInteger extractTaskBrowseSeconds(NSDictionary *baseInfo, NSDictionary *
             NSInteger explicitBrowseSec = extractTaskBrowseSeconds(t ?: baseInfo, bizInfo, taskTitle);
             if (isTaobaoTask && explicitBrowseSec < 6) {
                 explicitBrowseSec = 6;
-            }
-            if (explicitBrowseSec <= 0) {
-                NSString *visitBtn = bizInfo[@"btnText"] ?: bizInfo[@"buttonText"] ?: baseInfo[@"btnText"] ?: t[@"btnText"] ?: @"";
-                if (afLooksLikeH5VisitRewardTask(taskTitle, jumpUrl, visitBtn)) {
-                    // 领奖励/寻宝里大量“去看看/去逛逛/去参与”任务没有写秒数，但服务端要求真实停留浏览；
-                    // 以前 0.4 秒就提交完成会被判未完成，这里统一给 8 秒真实页面停留
-                    explicitBrowseSec = 8;
-                }
             }
             BOOL requiresTimedBrowse = (explicitBrowseSec > 0);
             
@@ -8994,22 +8880,7 @@ static NSInteger extractTaskBrowseSeconds(NSDictionary *baseInfo, NSDictionary *
                     sLastSceneSummaryLogAt[logKey] = @(nowSum);
                     NSInteger skippedCnt = MAX((NSInteger)0, sceneTotalCount - sceneDoneCount);
                     if (skippedCnt > 0) {
-                        NSMutableArray<NSString *> *parts = [NSMutableArray array];
-                        if (sceneRiskTitles.count > 0) {
-                            NSArray<NSString *> *shown = [sceneRiskTitles subarrayWithRange:NSMakeRange(0, MIN((NSUInteger)4, sceneRiskTitles.count))];
-                            [parts addObject:[NSString stringWithFormat:@"%lu 项付费/下单/保险/组件类已忽略（%@）", (unsigned long)sceneRiskTitles.count, [shown componentsJoinedByString:@"、"]]];
-                        }
-                        if (sceneManualTitles.count > 0) {
-                            NSArray<NSString *> *shown = [sceneManualTitles subarrayWithRange:NSMakeRange(0, MIN((NSUInteger)4, sceneManualTitles.count))];
-                            [parts addObject:[NSString stringWithFormat:@"%lu 项需外部 App 或游戏内操作（%@）", (unsigned long)sceneManualTitles.count, [shown componentsJoinedByString:@"、"]]];
-                        }
-                        NSInteger accounted = (NSInteger)sceneRiskTitles.count + (NSInteger)sceneManualTitles.count;
-                        NSInteger pendingOther = MAX((NSInteger)0, skippedCnt - accounted);
-                        if (pendingOther > 0) {
-                            [parts addObject:[NSString stringWithFormat:@"%ld 项本轮尝试未通过（H5 浏览/小游戏等，下轮自动重试）", (long)pendingOther]];
-                        }
-                        NSString *detail = parts.count ? [NSString stringWithFormat:@"：%@", [parts componentsJoinedByString:@"；"]] : @"";
-                        [self recordStage:[NSString stringWithFormat:@"%@：本轮任务调度结束（已完成 %ld/%ld 项）%@", modPrefix, (long)sceneDoneCount, (long)sceneTotalCount, detail]];
+                        [self recordStage:[NSString stringWithFormat:@"%@：当前有效%@任务已全部完成（已完成 %ld/%ld 项，其余 %ld 项需手动交互已跳过）", modPrefix, taskLabel, (long)sceneDoneCount, (long)sceneTotalCount, (long)skippedCnt]];
                     } else {
                         [self recordStage:[NSString stringWithFormat:@"%@：当前有效%@任务已全部完成（已完成 %ld/%ld 项）", modPrefix, taskLabel, (long)sceneDoneCount, (long)sceneTotalCount]];
                     }
@@ -18818,56 +18689,3 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
 
 @end
 
-@implementation AntForestManager (AFSilentTaskWebRelay)
-
-- (void)afRelaySilentTaskWebMessage:(NSDictionary *)body {
-    if (![body isKindOfClass:NSDictionary.class]) return;
-    NSString *op = [body[@"op"] isKindOfClass:NSString.class] ? body[@"op"] : @"";
-    if (!op.length) return;
-    // 仅转发任务/活动相关业务 RPC，页面自身的其它杂项调用一律忽略
-    NSArray<NSString *> *allowed = @[@"com.alipay.antiep", @"alipay.antiep", @"com.alipay.antforest", @"alipay.antforest", @"com.alipay.antiepdrawprod", @"com.alipay.gamecenteruprod", @"com.alipay.gameevent", @"com.alipay.charitygamecenter", @"alipay.ecolife", @"com.alipay.antivillage", @"alipay.antivillage"];
-    BOOL prefixOK = NO;
-    for (NSString *p in allowed) {
-        if ([op hasPrefix:p]) { prefixOK = YES; break; }
-    }
-    if (!prefixOK) return;
-    id requestData = body[@"requestData"];
-    if (![requestData isKindOfClass:NSArray.class] || ![NSJSONSerialization isValidJSONObject:requestData]) return;
-    id headers = body[@"headers"];
-    NSMutableDictionary *data = [NSMutableDictionary dictionaryWithDictionary:@{
-        @"operationType": op,
-        @"showError": @NO,
-        @"showLoading": @NO,
-        @"requestData": requestData,
-        @"getResponse": @YES
-    }];
-    if ([headers isKindOfClass:NSDictionary.class] && [NSJSONSerialization isValidJSONObject:headers] && [headers count] > 0) {
-        data[@"headers"] = headers;
-    }
-    NSString *cbId = [body[@"cbId"] isKindOfClass:NSString.class] ? body[@"cbId"] : [NSString stringWithFormat:@"%ld", (long)([[NSDate date] timeIntervalSince1970] * 1000)];
-    NSDictionary *payload = @{@"handlerName": @"rpc", @"data": data, @"callbackId": [@"rpc_silent_" stringByAppendingString:cbId]};
-    NSData *jd = [NSJSONSerialization dataWithJSONObject:@[payload] options:0 error:nil];
-    if (!jd) return;
-    NSString *msg = [[NSString alloc] initWithData:jd encoding:NSUTF8StringEncoding];
-    if (!msg.length) return;
-    static NSMutableDictionary<NSString *, NSNumber *> *sRelayRecent = nil;
-    static NSMutableArray<NSNumber *> *sRelayWindow = nil;
-    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
-    @synchronized(self) {
-        if (!sRelayRecent) sRelayRecent = [NSMutableDictionary dictionary];
-        if (!sRelayWindow) sRelayWindow = [NSMutableArray array];
-        while (sRelayWindow.count && now - sRelayWindow.firstObject.doubleValue > 60.0) [sRelayWindow removeObjectAtIndex:0];
-        if (sRelayWindow.count >= 40) return;
-        NSNumber *last = sRelayRecent[msg];
-        if (last && now - last.doubleValue < 5.0) return;
-        if (sRelayRecent.count > 80) [sRelayRecent removeAllObjects];
-        sRelayRecent[msg] = @(now);
-        [sRelayWindow addObject:@(now)];
-    }
-    PSDJsBridge *bridge = self.rewardTaskBridge ?: self.jsBridge ?: self.oceanBridge ?: self.aiFishBridge ?: self.farmBridge ?: self.lotteryBridge ?: self.monopolyBridge;
-    if (!bridge) return;
-    NSString *url = [self effectiveUrlForBridge:bridge] ?: @"https://render.alipay.com/p/yuyan/180020010001247580/home.html";
-    [self safeFlushBridge:bridge message:msg url:url];
-}
-
-@end
