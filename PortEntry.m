@@ -1583,6 +1583,10 @@ static void installEarnEnergyCollector(id controller) {
 @property (nonatomic, strong) NSArray<NSArray *> *filteredEntries; // @[ @(seq), rawString ]
 @property (nonatomic, strong) UIButton *globalPowerButton;
 @property (nonatomic, strong) NSArray<UISwitch *> *quickSwitches;
+@property (nonatomic, strong) UISwitch *autoSwitch;
+@property (nonatomic, strong) UISwitch *selfSwitch;
+@property (nonatomic, strong) UISwitch *rainSwitch;
+@property (nonatomic, strong) UISwitch *loopSwitch;
 @property (nonatomic, strong) NSMutableArray<UIButton *> *shutdownTimeButtons;
 @property (nonatomic, strong) UIButton *returnTopButton;
 @property (nonatomic, assign) NSInteger unreadCount;
@@ -1642,6 +1646,7 @@ static void installEarnEnergyCollector(id controller) {
 @property (nonatomic, strong) UIButton *rewardButton;
 @property (nonatomic, strong) UIButton *rainGrantButton;
 @property (nonatomic, strong) UIButton *manorSettingsRowButton;
+@property (nonatomic, strong) UIButton *reviveSettingsRowButton;
 @property (nonatomic, strong) UILabel *speedModeDetailLabel;
 @property (nonatomic, strong) UIButton *riskCooldownButton;
 @property (nonatomic, strong) UIButton *villageStallHoursButton;
@@ -1666,9 +1671,6 @@ static void installEarnEnergyCollector(id controller) {
 @end
 
 @interface AFRPCCapturePanel : UITableViewController
-@end
-
-@interface AntForestChangeLogPanel : UIViewController
 @end
 
 @interface AntForestRainGrantPanel : UIViewController <UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating>
@@ -3038,7 +3040,10 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
                 @"【修复重复签到与无效投喂】每日签到增加 2 秒同请求去重、签到完成后自动清理队列中重复签到任务并跳过；蚂蚁庄园背包饲料不足 180g 时不再发起 180g 投喂请求，等待签到或任务补充饲料后再喂。",
                 @"【文案细节修正】看门狗日志中的超时秒数改为按实际阈值显示（不再写死 30 秒），并整理头文件里粘连的注释文字。",
                 @"【合并蚂蚁庄园重复入口】去掉重复的“蚂蚁庄园雇佣好友”入口：自动雇佣开关、雇佣数量、雇佣模式、最低饲料门槛与好友名单全部汇总在「蚂蚁庄园设置」一页；点“选择雇佣好友（按顺序）”进入纯好友勾选页，不再出现两个页面各带一个相同开关的情况。",
-                @"【修复开关溢出卡片】适配 iOS 26 新版开关尺寸（63×28）：所有自写 Auto Layout 开关统一补上系统真实宽高约束，修复「常驻后台与真后台状态」等卡片里开关向右溢出并被屏幕裁切的问题；日志面板四列快捷开关改为按缩放后的尺寸包裹，不再与其他列挤压。"
+                @"【修复开关溢出卡片】适配 iOS 26 新版开关尺寸（63×28）：所有自写 Auto Layout 开关统一补上系统真实宽高约束，修复「常驻后台与真后台状态」等卡片里开关向右溢出并被屏幕裁切的问题；日志面板四列快捷开关改为按缩放后的尺寸包裹，不再与其他列挤压。",
+                @"【合并自动复活重复入口】去掉设置页单独的“自动复活好友过期能量”开关行：自动复活开关、生效时段与每日上限统一放进「自动复活设置」一页；设置页原位置改为带实时状态（开关/时段/上限）的「自动复活设置」入口，不再出现两个开关控制同一状态。",
+                @"【主面板开关状态同步】主面板顶部四列快捷开关与「常用开关」里重复的“自动收取 / 后台循环”改为同一套处理逻辑并双向同步（此前在顶部切「偷取能量 / 后台循环」后，展开区开关仍显示旧状态）；常用开关右侧列宽也适配 iOS 26 的 63pt 开关。",
+                @"【定时关闭状态同步】在设置页切换「定时关闭全局自动化」或修改时刻后，通知主面板同步顶部「定时关闭」快捷列状态与时间，两处不再出现显示不一致。"
             ]
         },
         @{
@@ -3339,8 +3344,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     NSString *rainGrantDetail = [NSString stringWithFormat:@"已选 %lu 位好友；森林首页后台满分收能量雨，仅向已选好友赠送以获第 2 场（未选不送）", (unsigned long)rainGrantCount];
     UIButton *rainGrant = [self settingsButtonWithTitle:@"能量雨赠送好友" detail:rainGrantDetail icon:@"cloud.rain.fill" action:@selector(showRainGrant)];
     self.rainGrantButton = rainGrant;
-    UIButton *revive = [self settingsButtonWithTitle:@"自动复活好友过期能量" detail:@"森林首页后台自动复活好友过期能量（每日最多 6 位）" icon:@"heart.circle.fill" action:nil];
-    UISwitch *reviveSwitch = [[UISwitch alloc] init]; reviveSwitch.on = AntForestManager.sharedInstance.enableAutoRevive; afFixSwitchAutoLayoutSize(reviveSwitch); [reviveSwitch addTarget:self action:@selector(toggleAutoRevive:) forControlEvents:UIControlEventValueChanged]; [revive addSubview:reviveSwitch];
+    UIButton *reviveSettingsRow = [self settingsButtonWithTitle:@"自动复活设置" detail:[self reviveSettingsDetailText] icon:@"heart.text.square.fill" action:@selector(showReviveSettings)];
+    self.reviveSettingsRowButton = reviveSettingsRow;
     UIButton *earn = [self settingsButtonWithTitle:@"赚能量（打地鼠玩法）" detail:@"森林首页后台自动 6 秒拼手速打地鼠（兼容模式），进活动页时继续辅助点击" icon:@"hand.tap.fill" action:nil];
     UISwitch *earnSwitch = [[UISwitch alloc] init]; earnSwitch.on = AntForestManager.sharedInstance.enableAutoEarn; afFixSwitchAutoLayoutSize(earnSwitch); [earnSwitch addTarget:self action:@selector(toggleAutoEarn:) forControlEvents:UIControlEventValueChanged]; [earn addSubview:earnSwitch];
     UIButton *ocean = [self settingsButtonWithTitle:@"神奇海洋（清理与迎回）" detail:@"森林首页后台自动清理自己与好友海域、收集拼图并欢迎伙伴回家" icon:@"sparkles" action:nil];
@@ -3398,7 +3403,6 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UIButton *shutdownRow = [self settingsButtonWithTitle:@"定时关闭全局自动化" detail:[mgrS scheduledGlobalShutdownStatusText] icon:@"power" action:@selector(showScheduledShutdownTimePicker) showChevron:NO];
     self.shutdownRowButton = shutdownRow;
     UISwitch *shutdownSwitch = [[UISwitch alloc] init]; shutdownSwitch.on = mgrS.enableScheduledGlobalShutdown; afFixSwitchAutoLayoutSize(shutdownSwitch); [shutdownSwitch addTarget:self action:@selector(toggleScheduledGlobalShutdown:) forControlEvents:UIControlEventValueChanged]; [shutdownRow addSubview:shutdownSwitch]; self.shutdownSwitch = shutdownSwitch;
-    UIButton *reviveSettingsRow = [self settingsButtonWithTitle:@"自动复活设置" detail:@"复活生效时段与每日上限（默认 06:00–23:59，每日最多 6 位）" icon:@"heart.text.square.fill" action:@selector(showReviveSettings)];
     UIButton *keepAliveRow = [self settingsButtonWithTitle:@"常驻后台与真后台状态" detail:@"UIBackgroundModes / 音频会话 / 播放器 / 后台心跳自检，设置定时关闭真后台" icon:@"waveform.path.ecg" action:@selector(showKeepAliveCenter)];
     UIButton *helpRow = [self settingsButtonWithTitle:@"使用说明" detail:@"全部功能与隐藏操作：全局开关、四列开关、拖动排序、绿叶手势、日志操作" icon:@"book.fill" action:@selector(showHelp)];
     UIButton *manualRow = [self settingsButtonWithTitle:@"手动操作面板" detail:@"一键立即收好友能量、收自己、浇水、庄园体检、新村、领奖励、1V1、海洋监控" icon:@"hand.tap.fill" action:@selector(showManualPanel)];
@@ -3407,7 +3411,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UIButton *logLimitRow = [self settingsButtonWithTitle:@"日志保留上限" detail:[NSString stringWithFormat:@"当前保留 %ld 条运行日志（可选 100–1000 条）", (long)mgrS.logRetentionLimit] icon:@"list.bullet" action:@selector(showLogRetentionPicker)];
     self.logLimitRowButton = logLimitRow;
     
-    [contentView addSubview:quietTipCard]; [contentView addSubview:speedCard]; [contentView addSubview:riskCooldown]; [contentView addSubview:quietWindow]; [contentView addSubview:loveTree]; [contentView addSubview:schedule]; [contentView addSubview:step]; [contentView addSubview:water]; [contentView addSubview:rainGrant]; [contentView addSubview:revive]; [contentView addSubview:earn]; [contentView addSubview:ocean]; [contentView addSubview:oceanTasks]; [contentView addSubview:reward]; [contentView addSubview:aiFish]; [contentView addSubview:dodoTasks]; [contentView addSubview:farmTasks]; [contentView addSubview:goldenBean]; [contentView addSubview:manorTasks]; [contentView addSubview:manorSettingsRow]; [contentView addSubview:antVillage]; [contentView addSubview:villageStallHours]; [contentView addSubview:villageKick]; [contentView addSubview:patrolNew]; [contentView addSubview:ecoLife]; [contentView addSubview:captureRow]; [contentView addSubview:captureLogRow]; [contentView addSubview:dailyTaskRow]; [contentView addSubview:nightRow]; [contentView addSubview:shutdownRow]; [contentView addSubview:reviveSettingsRow]; [contentView addSubview:keepAliveRow]; [contentView addSubview:helpRow]; [contentView addSubview:manualRow]; [contentView addSubview:exportRiskRow]; [contentView addSubview:clearCacheRow]; [contentView addSubview:logLimitRow];
+    [contentView addSubview:quietTipCard]; [contentView addSubview:speedCard]; [contentView addSubview:riskCooldown]; [contentView addSubview:quietWindow]; [contentView addSubview:loveTree]; [contentView addSubview:schedule]; [contentView addSubview:step]; [contentView addSubview:water]; [contentView addSubview:rainGrant]; [contentView addSubview:reviveSettingsRow]; [contentView addSubview:earn]; [contentView addSubview:ocean]; [contentView addSubview:oceanTasks]; [contentView addSubview:reward]; [contentView addSubview:aiFish]; [contentView addSubview:dodoTasks]; [contentView addSubview:farmTasks]; [contentView addSubview:goldenBean]; [contentView addSubview:manorTasks]; [contentView addSubview:manorSettingsRow]; [contentView addSubview:antVillage]; [contentView addSubview:villageStallHours]; [contentView addSubview:villageKick]; [contentView addSubview:patrolNew]; [contentView addSubview:ecoLife]; [contentView addSubview:captureRow]; [contentView addSubview:captureLogRow]; [contentView addSubview:dailyTaskRow]; [contentView addSubview:nightRow]; [contentView addSubview:shutdownRow]; [contentView addSubview:keepAliveRow]; [contentView addSubview:helpRow]; [contentView addSubview:manualRow]; [contentView addSubview:exportRiskRow]; [contentView addSubview:clearCacheRow]; [contentView addSubview:logLimitRow];
     [NSLayoutConstraint activateConstraints:@[
         [contentView.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor],
         [contentView.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor],
@@ -3428,8 +3432,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [step.topAnchor constraintEqualToAnchor:schedule.bottomAnchor constant:12], [step.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [step.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [step.heightAnchor constraintEqualToConstant:70],
         [water.topAnchor constraintEqualToAnchor:step.bottomAnchor constant:12], [water.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [water.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [water.heightAnchor constraintEqualToConstant:70],
         [rainGrant.topAnchor constraintEqualToAnchor:water.bottomAnchor constant:12], [rainGrant.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [rainGrant.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [rainGrant.heightAnchor constraintEqualToConstant:70],
-        [revive.topAnchor constraintEqualToAnchor:rainGrant.bottomAnchor constant:12], [revive.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [revive.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [revive.heightAnchor constraintEqualToConstant:70],
-        [earn.topAnchor constraintEqualToAnchor:revive.bottomAnchor constant:12], [earn.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [earn.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [earn.heightAnchor constraintEqualToConstant:70],
+        [reviveSettingsRow.topAnchor constraintEqualToAnchor:rainGrant.bottomAnchor constant:12], [reviveSettingsRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [reviveSettingsRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [reviveSettingsRow.heightAnchor constraintEqualToConstant:70],
+        [earn.topAnchor constraintEqualToAnchor:reviveSettingsRow.bottomAnchor constant:12], [earn.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [earn.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [earn.heightAnchor constraintEqualToConstant:70],
         [ocean.topAnchor constraintEqualToAnchor:earn.bottomAnchor constant:12], [ocean.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [ocean.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [ocean.heightAnchor constraintEqualToConstant:70],
         [oceanTasks.topAnchor constraintEqualToAnchor:ocean.bottomAnchor constant:12], [oceanTasks.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [oceanTasks.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [oceanTasks.heightAnchor constraintEqualToConstant:70],
         [reward.topAnchor constraintEqualToAnchor:oceanTasks.bottomAnchor constant:12], [reward.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [reward.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [reward.heightAnchor constraintEqualToConstant:70],
@@ -3449,8 +3453,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [dailyTaskRow.topAnchor constraintEqualToAnchor:captureLogRow.bottomAnchor constant:12], [dailyTaskRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [dailyTaskRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [dailyTaskRow.heightAnchor constraintEqualToConstant:70],
         [nightRow.topAnchor constraintEqualToAnchor:dailyTaskRow.bottomAnchor constant:12], [nightRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [nightRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [nightRow.heightAnchor constraintEqualToConstant:70],
         [shutdownRow.topAnchor constraintEqualToAnchor:nightRow.bottomAnchor constant:12], [shutdownRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [shutdownRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [shutdownRow.heightAnchor constraintEqualToConstant:70],
-        [reviveSettingsRow.topAnchor constraintEqualToAnchor:shutdownRow.bottomAnchor constant:12], [reviveSettingsRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [reviveSettingsRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [reviveSettingsRow.heightAnchor constraintEqualToConstant:70],
-        [keepAliveRow.topAnchor constraintEqualToAnchor:reviveSettingsRow.bottomAnchor constant:12], [keepAliveRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [keepAliveRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [keepAliveRow.heightAnchor constraintEqualToConstant:70],
+        [keepAliveRow.topAnchor constraintEqualToAnchor:shutdownRow.bottomAnchor constant:12], [keepAliveRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [keepAliveRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [keepAliveRow.heightAnchor constraintEqualToConstant:70],
         [helpRow.topAnchor constraintEqualToAnchor:keepAliveRow.bottomAnchor constant:12], [helpRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [helpRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [helpRow.heightAnchor constraintEqualToConstant:70],
         [manualRow.topAnchor constraintEqualToAnchor:helpRow.bottomAnchor constant:12], [manualRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [manualRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [manualRow.heightAnchor constraintEqualToConstant:70],
         [exportRiskRow.topAnchor constraintEqualToAnchor:manualRow.bottomAnchor constant:12], [exportRiskRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [exportRiskRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [exportRiskRow.heightAnchor constraintEqualToConstant:70],
@@ -3463,7 +3466,6 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [captureSwitch.trailingAnchor constraintEqualToAnchor:captureRow.trailingAnchor constant:-18], [captureSwitch.centerYAnchor constraintEqualToAnchor:captureRow.centerYAnchor],
         
         [loveTreeSwitch.trailingAnchor constraintEqualToAnchor:loveTree.trailingAnchor constant:-18], [loveTreeSwitch.centerYAnchor constraintEqualToAnchor:loveTree.centerYAnchor],
-        [reviveSwitch.trailingAnchor constraintEqualToAnchor:revive.trailingAnchor constant:-18], [reviveSwitch.centerYAnchor constraintEqualToAnchor:revive.centerYAnchor],
         [earnSwitch.trailingAnchor constraintEqualToAnchor:earn.trailingAnchor constant:-18], [earnSwitch.centerYAnchor constraintEqualToAnchor:earn.centerYAnchor],
         [oceanSwitch.trailingAnchor constraintEqualToAnchor:ocean.trailingAnchor constant:-18], [oceanSwitch.centerYAnchor constraintEqualToAnchor:ocean.centerYAnchor],
         [oceanTasksSwitch.trailingAnchor constraintEqualToAnchor:oceanTasks.trailingAnchor constant:-18], [oceanTasksSwitch.centerYAnchor constraintEqualToAnchor:oceanTasks.centerYAnchor],
@@ -3602,6 +3604,10 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         UILabel *detailLabel = (UILabel *)[self.manorSettingsRowButton viewWithTag:1002];
         if (detailLabel) detailLabel.text = [self manorSettingsDetailText];
     }
+    if (self.reviveSettingsRowButton) {
+        UILabel *detailLabel = (UILabel *)[self.reviveSettingsRowButton viewWithTag:1002];
+        if (detailLabel) detailLabel.text = [self reviveSettingsDetailText];
+    }
 }
 - (void)handleTopTipTapped {
     AntForestManager *mgr = AntForestManager.sharedInstance;
@@ -3667,6 +3673,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [NSUserDefaults.standardUserDefaults synchronize];
     if (sender.on) [mgr startScheduledGlobalShutdownTimer];
     [mgr recordStage:[NSString stringWithFormat:@"定时关闭 · 用户已%@（每日 %@）", sender.on ? @"开启" : @"关闭", mgr.scheduledGlobalShutdownTime ?: @"23:00"]];
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"AFQuickSwitchStateChanged" object:nil];
     [self updateShutdownRowDetail];
     afShowToast(sender.on ? [NSString stringWithFormat:@"定时关闭已开启（每日 %@）", mgr.scheduledGlobalShutdownTime ?: @"23:00"] : @"定时关闭已关闭");
 }
@@ -3686,6 +3693,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [NSUserDefaults.standardUserDefaults synchronize];
         [mgr startScheduledGlobalShutdownTimer];
         [mgr recordStage:[NSString stringWithFormat:@"定时关闭 · 时间已修改为 %@", newTime]];
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"AFQuickSwitchStateChanged" object:nil];
         [self updateShutdownRowDetail];
         afShowToast([NSString stringWithFormat:@"已设置每日 %@ 自动关闭", newTime]);
     });
@@ -3713,6 +3721,10 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [alert addAction:[UIAlertAction actionWithTitle:@"清空当前账号缓存" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
         [AntForestManager.sharedInstance clearCurrentAccountFriendCache];
         afShowToast(@"已清空当前账号好友缓存");
+        if (weakSelf.rainGrantButton) {
+            UILabel *detailLabel = (UILabel *)[weakSelf.rainGrantButton viewWithTag:1002];
+            if (detailLabel) detailLabel.text = @"已选 0 位好友；森林首页后台满分收能量雨，仅向已选好友赠送以获第 2 场（未选不送）";
+        }
         [weakSelf.view setNeedsLayout];
     }]];
     [self presentViewController:alert animated:YES completion:nil];
@@ -3904,6 +3916,14 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
             mgr.enableManorHire ? @"自动雇佣已开启" : @"自动雇佣已关闭",
             (long)count, modes[mode], (unsigned long)mgr.manorHireFriendIds.count];
 }
+- (NSString *)reviveSettingsDetailText {
+    AntForestManager *mgr = AntForestManager.sharedInstance;
+    NSString *start = mgr.reviveStartTime.length ? mgr.reviveStartTime : @"06:00";
+    NSString *end = mgr.reviveEndTime.length ? mgr.reviveEndTime : @"23:59";
+    NSInteger limit = mgr.reviveDailyLimit > 0 ? mgr.reviveDailyLimit : 6;
+    return [NSString stringWithFormat:@"%@ · 生效时段 %@–%@ · 每日最多 %ld 位（含开关/时段/上限）",
+            mgr.enableAutoRevive ? @"自动复活已开启" : @"自动复活已关闭", start, end, (long)limit];
+}
 - (void)updateLoveTreeButtonDetail {
     if (!self.loveTreeButton) return;
     UILabel *detailLabel = (UILabel *)[self.loveTreeButton viewWithTag:1002];
@@ -4055,7 +4075,6 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
             : @"收取节奏：已切换为【安全档】（慢速防限制推荐）");
     [AntForestManager.sharedInstance recordStage:modeLog];
 }
-- (void)toggleAutoRevive:(UISwitch *)sender { AntForestManager.sharedInstance.enableAutoRevive = sender.on; [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableAutoRevive"]; [AntForestManager.sharedInstance recordStage:[NSString stringWithFormat:@"复活能量 · 功能已%@", sender.on ? @"开启" : @"关闭"]]; }
 - (void)toggleAutoEarn:(UISwitch *)sender { AntForestManager.sharedInstance.enableAutoEarn = sender.on; [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableAutoEarn"]; [AntForestManager.sharedInstance recordStage:[NSString stringWithFormat:@"打地鼠 · 功能已%@", sender.on ? @"开启" : @"关闭"]]; }
 - (void)toggleCleanOcean:(UISwitch *)sender { AntForestManager.sharedInstance.enableCleanOcean = sender.on; [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableCleanOcean"]; [AntForestManager.sharedInstance recordStage:[NSString stringWithFormat:@"神奇海洋 · 自动清理已%@", sender.on ? @"开启" : @"关闭"]]; }
 - (void)toggleAutoOceanTasks:(UISwitch *)sender { AntForestManager.sharedInstance.enableAutoOceanTasks = sender.on; [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableAutoOceanTasks"]; [AntForestManager.sharedInstance recordStage:[NSString stringWithFormat:@"神奇海洋 · 自动任务已%@", sender.on ? @"开启" : @"关闭"]]; }
@@ -4296,6 +4315,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UIStackView *autoText = [[UIStackView alloc] initWithArrangedSubviews:@[autoLabel, autoDetail]];
     autoText.axis = UILayoutConstraintAxisVertical; autoText.spacing = 2;
     UISwitch *autoSwitch = [[UISwitch alloc] init];
+    self.autoSwitch = autoSwitch;
     autoSwitch.on = ((AntForestManager *)[AntForestManager sharedInstance]).enableAutoCollect;
     [autoSwitch addTarget:self action:@selector(toggleAutoCollect:) forControlEvents:UIControlEventValueChanged];
     UIStackView *autoLeading = [[UIStackView alloc] initWithArrangedSubviews:@[autoIcon, autoText]];
@@ -4306,7 +4326,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     self.statusLabel.textColor = [UIColor secondaryLabelColor];
     UIStackView *autoTrailing = [[UIStackView alloc] initWithArrangedSubviews:@[autoSwitch, self.statusLabel]];
     autoTrailing.axis = UILayoutConstraintAxisVertical; autoTrailing.alignment = UIStackViewAlignmentCenter; autoTrailing.spacing = 2;
-    [autoTrailing.widthAnchor constraintEqualToConstant:51].active = YES;
+    [autoTrailing.widthAnchor constraintEqualToConstant:MAX(51.0, afSwitchNativeSize(autoSwitch).width)].active = YES;
     UIStackView *autoRow = [[UIStackView alloc] initWithArrangedSubviews:@[autoLeading, autoTrailing]];
     autoRow.alignment = UIStackViewAlignmentCenter; autoRow.distribution = UIStackViewDistributionEqualSpacing; autoRow.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -4322,6 +4342,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UIStackView *selfText = [[UIStackView alloc] initWithArrangedSubviews:@[selfLabel, selfDetail]];
     selfText.axis = UILayoutConstraintAxisVertical; selfText.spacing = 2;
     UISwitch *selfSwitch = [[UISwitch alloc] init];
+    self.selfSwitch = selfSwitch;
     selfSwitch.on = [AntForestManager sharedInstance].enableSelfCollect;
     [selfSwitch addTarget:self action:@selector(toggleSelfCollect:) forControlEvents:UIControlEventValueChanged];
     UIStackView *selfLeading = [[UIStackView alloc] initWithArrangedSubviews:@[selfIcon, selfText]];
@@ -4342,6 +4363,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UIStackView *rainText = [[UIStackView alloc] initWithArrangedSubviews:@[rainLabel, rainDetail]];
     rainText.axis = UILayoutConstraintAxisVertical; rainText.spacing = 2;
     UISwitch *rainSwitch = [[UISwitch alloc] init];
+    self.rainSwitch = rainSwitch;
     rainSwitch.on = ((AntForestManager *)[AntForestManager sharedInstance]).enableAutoRain;
     [rainSwitch addTarget:self action:@selector(toggleAutoRain:) forControlEvents:UIControlEventValueChanged];
     [rainSwitch setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -4372,6 +4394,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     self.intervalButton = intervalButton;
     [self updateIntervalLabel];
     UISwitch *loopSwitch = [[UISwitch alloc] init];
+    self.loopSwitch = loopSwitch;
     loopSwitch.on = [AntForestManager sharedInstance].enableBackgroundLoop;
     [loopSwitch addTarget:self action:@selector(toggleBackgroundLoop:) forControlEvents:UIControlEventValueChanged];
     UIStackView *loopLeading = [[UIStackView alloc] initWithArrangedSubviews:@[loopIcon, loopText]];
@@ -4541,6 +4564,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onLogUpdated) name:@"LogUpdated" object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onQuickStateChanged) name:@"AFGlobalAutomationChanged" object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onQuickStateChanged) name:@"AFDailyTasksChanged" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onQuickStateChanged) name:@"AFQuickSwitchStateChanged" object:nil];
     [self syncQuickSwitchStates];
     [self updateGlobalAutomationButton];
     [self refresh];
@@ -4828,22 +4852,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
 }
 
 - (void)toggleAutoCollect:(UISwitch *)sender {
-    AntForestManager *manager = [AntForestManager sharedInstance];
-    manager.enableAutoCollect = sender.on;
-    self.statusLabel.text = sender.on ? @"运行中" : @"已关闭";
-    [[NSUserDefaults standardUserDefaults] setBool:sender.on forKey:@"enableAutoCollect"];
-    [manager recordStage:[NSString stringWithFormat:@"收取 · 自动收取已%@", sender.on ? @"开启" : @"关闭"]];
-    if (sender.on) {
-        if (manager.enableBackgroundLoop) [manager startAutoCollectTimerWithInterval:manager.collectInterval ?: 300];
-        [manager startScheduledCollectTimer];
-        if (!manager.enableBackgroundLoop && manager.jsBridge) [manager autoCollectBubbles];
-    } else {
-        [manager stopAutoCollectTimer];
-        [manager.scheduledCollectTimer invalidate];
-        manager.scheduledCollectTimer = nil;
-    }
-    [self syncQuickSwitchStates];
-    [self updateGlobalAutomationButton];
+    [self applyQuickSwitchIndex:0 on:sender.on];
 }
 
 - (void)toggleSelfCollect:(UISwitch *)sender {
@@ -4855,12 +4864,14 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
         [manager recordStage:@"收取 · 请求本人首页（含赠能）"];
         [manager queryMyBubbles];
     }
+    [self syncQuickSwitchStates];
 }
 
 - (void)toggleAutoRain:(UISwitch *)sender {
     AntForestManager *manager = [AntForestManager sharedInstance];
     manager.enableAutoRain = sender.on;
     [[NSUserDefaults standardUserDefaults] setBool:sender.on forKey:@"enableAutoRain"];
+    [self syncQuickSwitchStates];
 }
 
 - (void)updateIntervalLabel {
@@ -4876,20 +4887,7 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
 }
 
 - (void)toggleBackgroundLoop:(UISwitch *)sender {
-    AntForestManager *manager = AntForestManager.sharedInstance;
-    manager.enableBackgroundLoop = sender.on;
-    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableBackgroundLoop"];
-    [manager recordStage:[NSString stringWithFormat:@"收取 · 后台循环已%@", sender.on ? @"开启" : @"关闭"]];
-    if (sender.on && manager.enableAutoCollect) [manager startAutoCollectTimerWithInterval:manager.collectInterval ?: 300]; else [manager stopAutoCollectTimer];
-    [self syncQuickSwitchStates];
-    [self updateGlobalAutomationButton];
-}
-
-- (void)toggleScheduledCollect:(UISwitch *)sender {
-    AntForestManager *manager = AntForestManager.sharedInstance;
-    manager.enableScheduledCollect = sender.on;
-    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"enableScheduledCollect"];
-    if (manager.enableAutoCollect) [manager startScheduledCollectTimer];
+    [self applyQuickSwitchIndex:3 on:sender.on];
 }
 
 
@@ -5339,6 +5337,10 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
         NSInteger idx = (NSInteger)(sw.tag % 100) - 1;
         if (idx >= 0 && idx < 4) sw.on = [values[idx] boolValue];
     }
+    if (self.autoSwitch) self.autoSwitch.on = mgr.enableAutoCollect;
+    if (self.selfSwitch) self.selfSwitch.on = mgr.enableSelfCollect;
+    if (self.rainSwitch) self.rainSwitch.on = mgr.enableAutoRain;
+    if (self.loopSwitch) self.loopSwitch.on = mgr.enableBackgroundLoop;
     if (self.statusLabel) self.statusLabel.text = mgr.enableAutoCollect ? @"运行中" : @"已关闭";
     NSString *time = mgr.scheduledGlobalShutdownTime ?: @"23:00";
     for (UIButton *btn in self.shutdownTimeButtons) {
@@ -6237,9 +6239,9 @@ static void addLogButton(UIViewController *controller, BOOL reveal) {
 
     NSArray<NSDictionary *> *sections = @[
         @{@"title": @"总控与调度", @"icon": @"power", @"body": @"【全局自动化】主面板左上角电源按钮，是最外层总开关；关掉后包括收取、后台循环、定时任务与真后台保活全部停止；开启时有提示反馈。\n\n【任务总闸】控制 12 项日常任务整体（默认开启，保持原有行为）；关着时这些任务一律不发请求。设置页顶部提示卡会变成橙色，点一下直接开启；主面板四列开关第二列也能开关。\n\n【三道门】全局自动化、任务总闸、静默时段三段是“与”的关系，任何一道关着任务都不动。\n\n【静默时段】共三段，可分别开关与设置起止时刻，支持跨午夜。静默期间任务域暂停，但森林收能量、收取本人能量、定时收取、蹲点秒收、好友浇水、自动复活、步数模拟不受影响。\n\n【夜间降频】00:35–06:50 降低频率：好友扫描约 30 分钟一轮、庄园巡检 45 分钟一轮；定时与蹲点抢收、收自己能量不受影响，可在设置页单独关闭。\n\n【定时关闭全局自动化】默认 23:00（可改），到点自动关闭全局开关并停真后台，不会自动恢复。\n\n【定时关闭真后台】在「常驻后台与真后台状态」里设置独立时刻，到点只停保活，不改全局开关。"},
-        @{@"title": @"主面板与四列开关", @"icon": @"square.grid.2x2.fill", @"body": @"【四列开关】偷取能量（自动收取）、任务总闸、定时关闭、后台循环。长按任意一列的图标/标题/说明会弹出气泡说明；点定时关闭列可改关闭时刻。\n\n【常用开关】中间「常用开关」胶囊可展开四行详细开关（自动收取、收取自己能量、自动能量雨、后台循环）；展开时半屏会自动加高避免挤压，收起恢复半屏。\n\n【后台循环间隔】点击行内分钟按钮或设置页可改循环间隔（1～60 分钟，默认 5 分钟）。\n\n【日志】面板顶部显示今日/累计收取；右上角按钮依次为清空、复制当前可见日志与设置、手动浇水、立即扫描、功能设置。\n\n【日志分类】森林/庄园/海洋/农场/任务/系统六类，点分类只显示该类，再点一次取消；长按某个分类直接复制该类全部日志。\n\n【返回最新】上翻历史日志后，日志区右上角出现「返回最新」，有新日志时显示未读数；新日志会高亮。\n\n【清空管理】清空按钮里可以设置日志保留条数（100–1000，默认 200）、按分类清理、单独清理统计或抓包记录；清空日志后会刷新当前 H5 页面。\n\n【底部快捷开关】日志面板底部固定四列快捷开关，随时切换收能量、任务总闸、定时关闭、后台循环。"},
-        @{@"title": @"悬浮绿叶与常驻后台", @"icon": @"leaf.fill", @"body": @"【悬浮绿叶】绿叶现在是独立悬浮窗口，不随页面切换丢失；按住拖动可移动位置，松手自动吸附最近一侧并记住位置；静置约 2 秒自动贴边缩成竖把手，点一下或向内拖动可展开。\n\n【单击】打开/折叠收取记录面板（半屏）。\n\n【长按约 0.8 秒】开启或取消常驻后台，开启后绿叶右上角显示绿色圆点。\n\n【双击隐藏】双击绿叶可隐藏，边缘留下小圆点，点小圆点恢复。\n\n【常驻后台】使用 3 段静音 WAV 循环轮播，带音频中断续播、播放器重建、播完检查与 2 秒心跳；「常驻后台与真后台状态」页可查看 UIBackgroundModes、音频会话、播放器状态、后台心跳与持久化保活标志，并可手动自检、重建播放器、执行定时关闭检查。"},
-        @{@"title": @"任务与账号缓存", @"icon": @"checklist", @"body": @"【蚂蚁庄园设置】可设自动雇佣开关、雇佣数量（1–2 只）、雇佣模式（名单优先/仅指定名单/好友榜优先）、最低饲料存量门槛（0 为不限制）；指定好友名单按选择顺序依次探测，失败自动下一位，按模式决定是否回退好友榜。\n\n【自动复活设置】可设生效时段（默认 06:00–23:59，支持跨午夜）与每日上限（3/6/10/15/20，默认 6 位）；到上限当天停止、次日归零。\n\n【1V1 能量挑战】检测到未开启时每天自动调用 updateUserConfig 开启一次；检测到待领奖励自动领取。\n\n【好友缓存按账号隔离】好友昵称、能量球和排行榜缓存按账号分开保存并自动迁移旧数据；设置页可清空当前账号的浇水/能量雨好友缓存与勾选名单（保留浇水次数记录）。\n\n【风控冷却】森林与庄园独立冷却，设置页可点开查看并手动解除，也可一键复制冷却排查文本。\n\n【设置页交互】长按任意卡片会弹出该卡片说明；长按并拖动可调整卡片顺序（靠近上下边缘会自动滚动），松手自动保存；顶部提示卡可点按（总闸关闭时点它直接开启，否则打开本页说明）。\n\n【定时收取】自动收取关闭时，若定时收取开启，到点只收取本人能量。"},
+        @{@"title": @"主面板与四列开关", @"icon": @"square.grid.2x2.fill", @"body": @"【四列开关】偷取能量（自动收取）、任务总闸、定时关闭、后台循环。长按任意一列的图标/标题/说明会弹出气泡说明；点定时关闭列可改关闭时刻。\n\n【常用开关】中间「常用开关」胶囊可展开四行详细开关（自动收取、收取自己能量、自动能量雨、后台循环）；展开时半屏会自动加高避免挤压，收起恢复半屏。\n\n【后台循环间隔】点击「常用开关」中「后台循环」行内的分钟按钮可改循环间隔（1～60 分钟，默认 5 分钟）。\n\n【日志】面板顶部显示今日/累计收取；右上角按钮依次为清空、复制当前可见日志与设置、手动浇水、立即扫描、功能设置。\n\n【日志分类】森林/庄园/海洋/农场/任务/系统六类，点分类只显示该类，再点一次取消；长按某个分类直接复制该类全部日志。\n\n【返回最新】上翻历史日志后，日志区右上角出现「返回最新」，有新日志时显示未读数；新日志会高亮。\n\n【清空管理】清空按钮里可以设置日志保留条数（100–1000，默认 200）、按分类清理、单独清理统计或抓包记录；清空日志后会刷新当前 H5 页面。\n\n【状态同步】面板顶部四列开关与展开后的常用开关控制同一状态（自动收取 / 后台循环），任一处切换另一处会同步更新。"},
+        @{@"title": @"悬浮绿叶与常驻后台", @"icon": @"leaf.fill", @"body": @"【悬浮绿叶】绿叶挂在支付宝当前主窗口上，不随页面切换丢失；按住拖动可移动位置，松手自动吸附最近一侧并记住位置；静置约 2 秒自动贴边缩成竖把手，点一下或向内拖动可展开。\n\n【单击】打开/折叠收取记录面板（半屏）。\n\n【长按约 0.8 秒】开启或取消常驻后台，开启后绿叶右上角显示绿色圆点。\n\n【双击隐藏】双击绿叶可隐藏，边缘留下小圆点，点小圆点恢复。\n\n【常驻后台】使用 3 段静音 WAV 循环轮播，带音频中断续播、播放器重建、播完检查与 2 秒心跳；「常驻后台与真后台状态」页可查看 UIBackgroundModes、音频会话、播放器状态、后台心跳与持久化保活标志，并可手动自检、重建播放器、执行定时关闭检查。"},
+        @{@"title": @"任务与账号缓存", @"icon": @"checklist", @"body": @"【蚂蚁庄园设置】可设自动雇佣开关、雇佣数量（1–2 只）、雇佣模式（名单优先/仅指定名单/好友榜优先）、最低饲料存量门槛（0 为不限制）；指定好友名单按选择顺序依次探测，失败自动下一位，按模式决定是否回退好友榜。\n\n【自动复活设置】顶部可开关自动复活，并可设生效时段（默认 06:00–23:59，支持跨午夜）与每日上限（3/6/10/15/20，默认 6 位）；到上限当天停止、次日归零。\n\n【1V1 能量挑战】检测到未开启时每天自动调用 updateUserConfig 开启一次；检测到待领奖励自动领取。\n\n【好友缓存按账号隔离】好友昵称、能量球和排行榜缓存按账号分开保存并自动迁移旧数据；设置页可清空当前账号的浇水/能量雨好友缓存与勾选名单（保留浇水次数记录）。\n\n【风控冷却】森林与庄园独立冷却，设置页可点开查看并手动解除，也可一键复制冷却排查文本。\n\n【设置页交互】长按任意卡片会弹出该卡片说明；长按并拖动可调整卡片顺序（靠近上下边缘会自动滚动），松手自动保存；顶部提示卡可点按（总闸关闭时点它直接开启，否则打开本页说明）。\n\n【定时收取】自动收取关闭时，若定时收取开启，到点只收取本人能量。"},
         @{@"title": @"手动操作与更新日志", @"icon": @"hand.tap.fill", @"body": @"【手动操作面板】在设置页进入，可一键立即收好友能量、收自己能量、按已选好友浇水、执行蚂蚁庄园体检、执行蚂蚁新村自动化、拉取领奖励/寻宝任务、检查 1V1 奖励、执行神奇海洋监控。\n\n【更新日志】设置页右上角「更新日志」记录每个版本的更新内容；每次更新都会同步写入。"},
     ];
 
