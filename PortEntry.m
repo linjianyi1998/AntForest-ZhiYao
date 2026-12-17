@@ -2970,7 +2970,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
                 @"【1V1 能量挑战自动开启】检测到 1V1 能量挑战未开启时，每日自动调用 updateUserConfig 开启一次；并继续自动领取每日奖励。",
                 @"【风控冷却导出与定时仅收本人】设置页可一键复制森林/庄园风控冷却状态与剩余时间排查文本；自动收取关闭但定时收取开启时，到点只收取本人能量。",
                 @"【使用说明与手动操作】新增独立使用说明页与手动操作面板（立即收好友能量、收自己、浇水、庄园体检、新村、领奖励、1V1、海洋监控）。",
-                @"【自定义 Toast 与卡片转场】所有操作反馈改用统一风格的深绿毛玻璃 Toast；子页面跳转统一加入卡片式淡入转场动画。"
+                @"【自定义 Toast 与卡片转场】所有操作反馈改用统一风格的深绿毛玻璃 Toast；子页面跳转统一加入卡片式淡入转场动画。",
+                @"【修复启动闪退】修复悬浮绿叶独立窗口在创建并显示时被系统窗口通知递归触发、重复创建窗口导致支付宝启动闪退的问题；自身悬浮窗的通知不再触发重建。"
             ]
         },
         @{
@@ -5642,18 +5643,24 @@ static UIWindowScene *afLeafActiveWindowScene(void) {
 }
 
 static UIWindow *ensureLeafWindow(void) {
+    static BOOL sCreatingLeafWindow = NO;
     if (sLeafWindow) {
-        sLeafWindow.hidden = NO;
+        if (sLeafWindow.hidden) sLeafWindow.hidden = NO;
         return sLeafWindow;
     }
+    // 创建悬浮窗时 hidden=NO 会同步发出 UIWindowDidBecomeVisible/Key 通知，通知回调又会调用本函数；
+    // 必须先把 sLeafWindow 登记好（且加创建中保护），否则会无限递归创建窗口导致启动闪退。
+    if (sCreatingLeafWindow) return nil;
+    sCreatingLeafWindow = YES;
     UIWindowScene *scene = afLeafActiveWindowScene();
     AFLeafWindow *win = scene ? [[AFLeafWindow alloc] initWithWindowScene:scene] : [[AFLeafWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     win.frame = UIScreen.mainScreen.bounds;
     win.backgroundColor = UIColor.clearColor;
     win.windowLevel = UIWindowLevelAlert + 5;
     win.rootViewController = [[AFLeafHostController alloc] init];
-    win.hidden = NO;
     sLeafWindow = win;
+    if (win.hidden) win.hidden = NO;
+    sCreatingLeafWindow = NO;
     return sLeafWindow;
 }
 
@@ -6212,7 +6219,9 @@ static void installEarlyLeafHooks(void) {
         UIApplicationDidBecomeActiveNotification
     ];
     for (NSNotificationName name in names) {
-        [[NSNotificationCenter defaultCenter] addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+        [[NSNotificationCenter defaultCenter] addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            // 自己创建的悬浮窗显示/成为 Key 通知直接忽略，避免在通知回调里再次进入创建流程
+            if (sLeafWindow && note.object == sLeafWindow) return;
             ensureLeafOnActiveWindow(NO);
         }];
     }
