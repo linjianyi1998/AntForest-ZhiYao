@@ -4303,33 +4303,9 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
         [rightLine.heightAnchor constraintEqualToConstant:2],
     ]];
 
-    // 5. 可折叠的常用开关卡片（保留全部核心开关）
-    UIView *autoIcon = [self iconWithName:@"bag.fill" size:24];
-    UILabel *autoLabel = [[UILabel alloc] init];
-    autoLabel.text = @"自动收取";
-    autoLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    autoLabel.textColor = afInkColor();
-    UILabel *autoDetail = [[UILabel alloc] init];
-    autoDetail.text = @"智能扫描成熟能量并自动拾取";
-    autoDetail.font = [UIFont systemFontOfSize:11.5];
-    autoDetail.textColor = afMutedColor();
-    UIStackView *autoText = [[UIStackView alloc] initWithArrangedSubviews:@[autoLabel, autoDetail]];
-    autoText.axis = UILayoutConstraintAxisVertical; autoText.spacing = 2;
-    UISwitch *autoSwitch = [[UISwitch alloc] init];
-    self.autoSwitch = autoSwitch;
-    autoSwitch.on = ((AntForestManager *)[AntForestManager sharedInstance]).enableAutoCollect;
-    [autoSwitch addTarget:self action:@selector(toggleAutoCollect:) forControlEvents:UIControlEventValueChanged];
-    UIStackView *autoLeading = [[UIStackView alloc] initWithArrangedSubviews:@[autoIcon, autoText]];
-    autoLeading.spacing = 10; autoLeading.alignment = UIStackViewAlignmentCenter;
-    self.statusLabel = [[UILabel alloc] init];
-    self.statusLabel.text = autoSwitch.on ? @"运行中" : @"已关闭";
-    self.statusLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
-    self.statusLabel.textColor = [UIColor secondaryLabelColor];
-    UIStackView *autoTrailing = [[UIStackView alloc] initWithArrangedSubviews:@[autoSwitch, self.statusLabel]];
-    autoTrailing.axis = UILayoutConstraintAxisVertical; autoTrailing.alignment = UIStackViewAlignmentCenter; autoTrailing.spacing = 2;
-    [autoTrailing.widthAnchor constraintEqualToConstant:MAX(51.0, afSwitchNativeSize(autoSwitch).width)].active = YES;
-    UIStackView *autoRow = [[UIStackView alloc] initWithArrangedSubviews:@[autoLeading, autoTrailing]];
-    autoRow.alignment = UIStackViewAlignmentCenter; autoRow.distribution = UIStackViewDistributionEqualSpacing; autoRow.translatesAutoresizingMaskIntoConstraints = NO;
+    // 5. 可折叠的常用开关卡片（仅保留顶部四列快捷开关未包含的项，避免与“偷取能量 / 后台循环”重复）
+    self.autoSwitch = nil;
+    self.statusLabel = nil;
 
     UIView *selfIcon = [self iconWithName:@"person.fill" size:24];
     UILabel *selfLabel = [[UILabel alloc] init];
@@ -4376,11 +4352,11 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
 
     UIView *loopIcon = [self iconWithName:@"clock.arrow.circlepath" size:24];
     UILabel *loopLabel = [[UILabel alloc] init];
-    loopLabel.text = @"后台循环";
+    loopLabel.text = @"后台循环间隔";
     loopLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     loopLabel.textColor = afInkColor();
     UILabel *loopDetail = [[UILabel alloc] init];
-    loopDetail.text = @"每隔设定分钟自动巡检收能量、照看庄园与任务";
+    loopDetail.text = @"设定自动巡检收能量、照看庄园与任务的分钟间隔";
     loopDetail.font = [UIFont systemFontOfSize:11.5];
     loopDetail.textColor = afMutedColor();
     loopDetail.numberOfLines = 0;
@@ -4394,14 +4370,11 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     [intervalButton addTarget:self action:@selector(showIntervalSettings) forControlEvents:UIControlEventTouchUpInside];
     self.intervalButton = intervalButton;
     [self updateIntervalLabel];
-    UISwitch *loopSwitch = [[UISwitch alloc] init];
-    self.loopSwitch = loopSwitch;
-    loopSwitch.on = [AntForestManager sharedInstance].enableBackgroundLoop;
-    [loopSwitch addTarget:self action:@selector(toggleBackgroundLoop:) forControlEvents:UIControlEventValueChanged];
+    self.loopSwitch = nil;
     UIStackView *loopLeading = [[UIStackView alloc] initWithArrangedSubviews:@[loopIcon, loopText]];
     loopLeading.spacing = 10; loopLeading.alignment = UIStackViewAlignmentCenter;
     [intervalButton.widthAnchor constraintEqualToConstant:66].active = YES;
-    UIStackView *loopControls = [[UIStackView alloc] initWithArrangedSubviews:@[intervalButton, loopSwitch]];
+    UIStackView *loopControls = [[UIStackView alloc] initWithArrangedSubviews:@[intervalButton]];
     loopControls.spacing = 8; loopControls.alignment = UIStackViewAlignmentCenter;
     [loopControls setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [loopControls setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -4413,25 +4386,17 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.hidden = YES;
     self.switchCard = card;
-    UIView *divider0 = [[UIView alloc] init]; divider0.backgroundColor = UIColor.systemGray5Color; divider0.translatesAutoresizingMaskIntoConstraints = NO;
     UIView *divider1 = [[UIView alloc] init]; divider1.backgroundColor = UIColor.systemGray5Color; divider1.translatesAutoresizingMaskIntoConstraints = NO;
     UIView *divider2 = [[UIView alloc] init]; divider2.backgroundColor = UIColor.systemGray5Color; divider2.translatesAutoresizingMaskIntoConstraints = NO;
-    [card addSubview:autoRow];
     [card addSubview:selfRow];
     [card addSubview:rainRow];
     [card addSubview:loopRow];
-    [card addSubview:divider0]; [card addSubview:divider1]; [card addSubview:divider2];
+    [card addSubview:divider1]; [card addSubview:divider2];
     [NSLayoutConstraint activateConstraints:@[
-        [autoRow.topAnchor constraintEqualToAnchor:card.topAnchor constant:10],
-        [autoRow.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
-        [autoRow.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],
-        [autoLeading.trailingAnchor constraintLessThanOrEqualToAnchor:autoTrailing.leadingAnchor constant:-8],
-        [selfRow.topAnchor constraintEqualToAnchor:autoRow.bottomAnchor constant:10],
+        [selfRow.topAnchor constraintEqualToAnchor:card.topAnchor constant:10],
         [selfRow.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
         [selfRow.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],
         [selfLeading.trailingAnchor constraintLessThanOrEqualToAnchor:selfSwitch.leadingAnchor constant:-8],
-        [divider0.topAnchor constraintEqualToAnchor:selfRow.topAnchor constant:-5],
-        [divider0.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14], [divider0.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14], [divider0.heightAnchor constraintEqualToConstant:1],
         [rainRow.topAnchor constraintEqualToAnchor:selfRow.bottomAnchor constant:10],
         [rainRow.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
         [rainRow.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],

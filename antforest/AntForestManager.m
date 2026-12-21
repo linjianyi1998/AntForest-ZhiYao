@@ -3450,6 +3450,9 @@ static BOOL afStationShouldSkipActions(NSString *stationKey) {
     if ([scene containsString:@"MONOPOLY"] || [scene containsString:@"HSDWY"]) {
         return self.monopolyH5Url ?: bridgeUrl ?: [self effectiveUrlForSceneCode:@"ANTFOREST_MONOPOLY_TASK_HSDWY"];
     }
+    if ([scene containsString:@"AIFISH"] || [scene containsString:@"ANTAIFISH"]) {
+        return self.aiFishH5Url ?: [self effectiveUrlForSceneCode:@"ANTAIFISH"] ?: bridgeUrl;
+    }
     return bridgeUrl ?: [self effectiveUrlForSceneCode:scene];
 }
 
@@ -4053,7 +4056,7 @@ static NSString *sLastQueriedSceneCode = nil;
     [self notifyActiveH5PageToRefresh];
     
     NSString *timeStamp = [NSString stringWithFormat:@"%ld",(long)[[NSDate date] timeIntervalSince1970]*1000];
-    NSString *urlAIFish = self.aiFishH5Url ?: [self effectiveUrlForBridge:bridge] ?: [self effectiveUrlForSceneCode:@"ANTAIFISH"];
+    NSString *urlAIFish = self.aiFishH5Url ?: [self effectiveUrlForSceneCode:@"ANTAIFISH"] ?: [self effectiveUrlForBridge:bridge];
     
     NSLog(@"[AntForestPort] AI摸鱼：正在拉取摸鱼任务与涂鸦机会...");
     
@@ -6764,10 +6767,10 @@ static void silentlyPrefetchTaskUrl(NSString *jumpUrl) {
             }
             
             NSString *scenePrefix = itemPrefix ?: @"领奖励";
-            if ([sceneCode containsString:@"RESCUE"] || [sceneCode containsString:@"OCEAN"]) {
-                scenePrefix = @"神奇海洋";
-            } else if ([sceneCode containsString:@"AIFISH"]) {
+            if ([sceneCode containsString:@"AIFISH"]) {
                 scenePrefix = @"AI摸鱼";
+            } else if ([sceneCode containsString:@"RESCUE"] || [sceneCode containsString:@"OCEAN"]) {
+                scenePrefix = @"神奇海洋";
             } else if (isLeyuanScene) {
                 scenePrefix = @"绿洲乐园";
             } else if (isFarmScene) {
@@ -6929,9 +6932,11 @@ static void silentlyPrefetchTaskUrl(NSString *jumpUrl) {
                     }
                 }
                 NSString *targetJumpUrl = [item[@"jumpUrl"] isKindOfClass:NSString.class] ? item[@"jumpUrl"] : nil;
+                NSString *finishGameAppId = targetJumpUrl.length ? afExtractUrlParam(targetJumpUrl, @"appId") : nil;
+                BOOL isMiniGameFinish = (finishGameAppId.length && ([finishGameAppId hasPrefix:@"2021"] || [finishGameAppId hasPrefix:@"206017"]));
                 if (targetJumpUrl.length) {
                     silentlyPrefetchTaskUrl(targetJumpUrl);
-                    PSDJsBridge *taskBridge = self.rewardTaskBridge ?: self.jsBridge;
+                    PSDJsBridge *taskBridge = bridge ?: self.rewardTaskBridge ?: self.jsBridge;
                     [self submitMiniGameEnterEventsForJumpUrl:targetJumpUrl sceneCode:sceneCode bridge:taskBridge];
                     [self submitThirdPartyJumpMtopForJumpUrl:targetJumpUrl sceneCode:sceneCode taskType:taskType taskTitle:title bridge:taskBridge];
                 }
@@ -6939,7 +6944,8 @@ static void silentlyPrefetchTaskUrl(NSString *jumpUrl) {
                     [self applyVitalityTask:taskType sceneCode:sceneCode taskTitle:title];
                 }
                 NSString *finishPlantType = [item[@"taskPlantType"] isKindOfClass:NSString.class] ? [item[@"taskPlantType"] copy] : @"";
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                double finishDelaySec = isMiniGameFinish ? 3.2 : 0.4;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(finishDelaySec * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                     [self finishVitalityTask:taskType sceneCode:sceneCode taskTitle:title];
                     if (isFarmScene && finishPlantType.length > 0) {
                         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -6991,7 +6997,12 @@ static void silentlyPrefetchTaskUrl(NSString *jumpUrl) {
             }
             
             double delaySec = 1.0 + (arc4random_uniform(800) / 1000.0);
-            if ([action isEqualToString:@"finish"] || [action isEqualToString:@"thirdparty_jump"] || [action isEqualToString:@"game_link"]) {
+            if ([action isEqualToString:@"finish"]) {
+                NSString *finishUrlForDelay = [item[@"jumpUrl"] isKindOfClass:NSString.class] ? item[@"jumpUrl"] : nil;
+                NSString *finishAppIdForDelay = finishUrlForDelay.length ? afExtractUrlParam(finishUrlForDelay, @"appId") : nil;
+                BOOL isMiniGameDelay = (finishAppIdForDelay.length && ([finishAppIdForDelay hasPrefix:@"2021"] || [finishAppIdForDelay hasPrefix:@"206017"]));
+                delaySec = (isMiniGameDelay ? 5.0 : 2.5) + (arc4random_uniform(500) / 1000.0);
+            } else if ([action isEqualToString:@"thirdparty_jump"] || [action isEqualToString:@"game_link"]) {
                 delaySec = 2.5 + (arc4random_uniform(500) / 1000.0);
             }
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delaySec * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -7945,7 +7956,7 @@ static NSInteger extractTaskBrowseSeconds(NSDictionary *baseInfo, NSDictionary *
                         saveDailyTaskCache();
                     }
                     if (shouldLogClaimSuccess) {
-                        NSString *moduleTag = ([resolvedKey containsString:@"FARM"] || [resolvedKey containsString:@"ORCHARD"]) ? @"芭芭农场" : (([resolvedKey containsString:@"DRAW"] || [resolvedKey containsString:@"LOTTERY"]) ? @"森林寻宝" : (([resolvedKey containsString:@"MONOPOLY"] || [resolvedKey containsString:@"HSDWY"]) ? @"新版保护地" : (([resolvedKey containsString:@"RESCUE"] || [resolvedKey containsString:@"OCEAN"]) ? @"神奇海洋" : ([resolvedKey containsString:@"AIFISH"] ? @"AI摸鱼" : (([resolvedKey containsString:@"ANTDODO"] || [resolvedKey containsString:@"DODO"]) ? @"神奇物种" : ([resolvedKey containsString:@"acc_task"] ? @"阶梯大奖" : @"领奖励"))))));
+                        NSString *moduleTag = ([resolvedKey containsString:@"FARM"] || [resolvedKey containsString:@"ORCHARD"]) ? @"芭芭农场" : (([resolvedKey containsString:@"DRAW"] || [resolvedKey containsString:@"LOTTERY"]) ? @"森林寻宝" : (([resolvedKey containsString:@"MONOPOLY"] || [resolvedKey containsString:@"HSDWY"]) ? @"新版保护地" : ([resolvedKey containsString:@"AIFISH"] ? @"AI摸鱼" : (([resolvedKey containsString:@"RESCUE"] || [resolvedKey containsString:@"OCEAN"]) ? @"神奇海洋" : (([resolvedKey containsString:@"ANTDODO"] || [resolvedKey containsString:@"DODO"]) ? @"神奇物种" : ([resolvedKey containsString:@"acc_task"] ? @"阶梯大奖" : @"领奖励"))))));
                         if (isRightsSuccess) {
                             NSDictionary *tcVO = [data[@"taskConfigResultVO"] isKindOfClass:NSDictionary.class] ? data[@"taskConfigResultVO"] : ([args[@"taskConfigResultVO"] isKindOfClass:NSDictionary.class] ? args[@"taskConfigResultVO"] : nil);
                             NSString *awardType = tcVO[@"awardType"] ?: @"";
@@ -8049,7 +8060,7 @@ static NSInteger extractTaskBrowseSeconds(NSDictionary *baseInfo, NSDictionary *
                 // 旧版 antiep RPC 对导流/浏览/淘宝类任务不支持直接调用属于正常回包，已被 OpenGreen 覆盖，严禁误将任务加入失败黑名单
                 return;
             }
-            NSString *moduleTag = ([resolvedKey containsString:@"FARM"] || [resolvedKey containsString:@"ORCHARD"]) ? @"芭芭农场" : (([resolvedKey containsString:@"DRAW"] || [resolvedKey containsString:@"LOTTERY"]) ? @"森林寻宝" : (([resolvedKey containsString:@"MONOPOLY"] || [resolvedKey containsString:@"HSDWY"]) ? @"新版保护地" : (([resolvedKey containsString:@"RESCUE"] || [resolvedKey containsString:@"OCEAN"]) ? @"神奇海洋" : ([resolvedKey containsString:@"AIFISH"] ? @"AI摸鱼" : (([resolvedKey containsString:@"ANTDODO"] || [resolvedKey containsString:@"DODO"]) ? @"神奇物种" : @"领奖励")))));
+            NSString *moduleTag = ([resolvedKey containsString:@"FARM"] || [resolvedKey containsString:@"ORCHARD"]) ? @"芭芭农场" : (([resolvedKey containsString:@"DRAW"] || [resolvedKey containsString:@"LOTTERY"]) ? @"森林寻宝" : (([resolvedKey containsString:@"MONOPOLY"] || [resolvedKey containsString:@"HSDWY"]) ? @"新版保护地" : ([resolvedKey containsString:@"AIFISH"] ? @"AI摸鱼" : (([resolvedKey containsString:@"RESCUE"] || [resolvedKey containsString:@"OCEAN"]) ? @"神奇海洋" : (([resolvedKey containsString:@"ANTDODO"] || [resolvedKey containsString:@"DODO"]) ? @"神奇物种" : @"领奖励")))));
             BOOL alreadyFailed = NO;
             if (resolvedKey.length) {
                 @synchronized(self) {
@@ -8567,12 +8578,12 @@ static NSInteger extractTaskBrowseSeconds(NSDictionary *baseInfo, NSDictionary *
                     }
                 }
                 NSString *moduleTag = @"森林寻宝/任务中心";
-                if ([sceneCode containsString:@"OCEAN"] || [sceneCode containsString:@"RESCUE"]) {
+                if ([sceneCode containsString:@"AIFISH"]) {
+                    moduleTag = @"AI摸鱼";
+                } else if ([sceneCode containsString:@"OCEAN"] || [sceneCode containsString:@"RESCUE"]) {
                     moduleTag = @"神奇海洋";
                 } else if ([sceneCode containsString:@"FARM"] || [sceneCode containsString:@"ORCHARD"] || [sceneCode isEqualToString:@"10021"] || [sceneCode isEqualToString:@"3646"] || [sceneCode hasPrefix:@"BABA_"]) {
                     moduleTag = @"芭芭农场";
-                } else if ([sceneCode containsString:@"AIFISH"]) {
-                    moduleTag = @"AI摸鱼";
                 } else if ([sceneCode containsString:@"ANTDODO"] || [sceneCode containsString:@"DODO"]) {
                     moduleTag = @"神奇物种";
                 } else if ([sceneCode containsString:@"MONOPOLY"] || [sceneCode containsString:@"HSDWY"]) {
@@ -8821,10 +8832,10 @@ static NSInteger extractTaskBrowseSeconds(NSDictionary *baseInfo, NSDictionary *
             sSerialRoutineHadWork = YES;
             NSString *targetScene = newlyParsedTasks.firstObject[@"sceneCode"] ?: (accTasks.firstObject[@"sceneCode"] ?: respSceneCode);
             NSString *planningPrefix = @"领奖励与森林寻宝";
-            if ([targetScene containsString:@"RESCUE"] || [targetScene containsString:@"OCEAN"]) {
-                planningPrefix = @"神奇海洋";
-            } else if ([targetScene containsString:@"AIFISH"]) {
+            if ([targetScene containsString:@"AIFISH"]) {
                 planningPrefix = @"AI摸鱼";
+            } else if ([targetScene containsString:@"RESCUE"] || [targetScene containsString:@"OCEAN"]) {
+                planningPrefix = @"神奇海洋";
             } else if ([targetScene containsString:@"FARM"] || [targetScene containsString:@"ORCHARD"]) {
                 planningPrefix = @"芭芭农场";
             } else if ([targetScene containsString:@"MONOPOLY"] || [targetScene containsString:@"HSDWY"]) {
