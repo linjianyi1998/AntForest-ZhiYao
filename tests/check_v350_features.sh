@@ -94,7 +94,7 @@ grep -Fq 'static void afPushCard' "$entry"
 grep -Fq 'afPresentTimePicker' "$entry"
 
 echo "[8/8] Checking changelog lists the new batch..."
-grep -Fq '知遥版 v3.4.0 · 交互与调度增强（本次更新）' "$entry"
+grep -Fq '知遥版 v3.4.0 · 交互与调度增强' "$entry"
 grep -Fq '【全局自动化总开关】' "$entry"
 grep -Fq '【定时关闭全局自动化】' "$entry"
 grep -Fq '【日常任务总闸】' "$entry"
