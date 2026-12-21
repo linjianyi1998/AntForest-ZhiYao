@@ -43,7 +43,14 @@
 - 收取日志：最新记录显示在顶部；保留开关状态、本轮扫描开始/结束、浇水赠能、好友浇水和成功收取结果，并区分自己与好友能量。
 - 能量统计：今日显示 g；累计满 1,000 g 后按两位小数换算为 kg；收取成功回包会去重计入统计。
 
-> v3.4.0：iOS 15 及以上请使用 [`AntForestPort-v3.4.0.dylib`](build/AntForestPort-v3.4.0.dylib)；iOS 14 请使用独立兼容包 [`AntForestPort-v3.4.0-iOS14.dylib`](build/AntForestPort-v3.4.0-iOS14.dylib)。全面对齐并完善蚂蚁庄园持续巡检/指定好友雇佣/日常与 IP 装扮抽抽乐任务、绿洲乐园限时福利与游戏中心补量、好友复活全量探测、每日 1V1 能量挑战领奖、浇水聊天提醒防串号、好友列表全昵称+头像显示及主面板日志区扩容，产物均为 `arm64 + arm64e` 通用 dylib。
+> **当前版本：知遥专属版 v3.4.1**（iOS 15+ 推荐 `arm64e` 单架构包 `AntForestPort-v3.4.1-ZhiYao-arm64e.dylib` 或通用包 `AntForestPort-v3.4.1-ZhiYao-universal.dylib`；iOS 14 请使用独立兼容包 `AntForestPort-v3.4.1-iOS14.dylib`）。
+
+## v3.4.1 更新说明（2026-12-21）
+
+- **AI摸鱼任务链路修复**：修正 `urlForSceneCode:bridge:` 与 `effectiveUrlForSceneCode:` 的场景回退顺序，未打开 AI摸鱼页时后台 RPC 也能使用正确的 AI摸鱼 H5 URL；`finish` 分支复用已解析的 `aiFishBridge`。
+- **小游戏任务时序优化**：对小游戏类任务（`appId` 以 `2021` / `206017` 开头）将 `apply → finish` 延迟拉长至 `3.2` 秒、领奖等待延迟调整为 `5.0` 秒起，避免 1 秒秒交导致服务端校验失败。
+- **AI摸鱼场景归类统一**：`ANTAIFISH_RESCUE_AND_RESTORE` 统一优先归类到「AI摸鱼」（bridge 选择、URL 回退与日志标签），不再误显示为「神奇海洋」，且保持服务端已验证可用的 `source=ANT_OCEAN`。
+- **移除「常用开关」重复按钮**：删除「常用开关」展开区内与顶部四列快捷开关重复的「自动收取」行和「后台循环」开关，仅保留顶部开关；展开区保留「收取自己能量」「自动能量雨」与「后台循环间隔」。
 
 ## v3.4.0 更新说明（2026-12-16）
 
@@ -108,13 +115,13 @@
 
 ## iOS 14 独立版本
 
-- iOS 14 请使用独立包 `AntForestPort-v3.4.0-iOS14.dylib`；该兼容包包含 v3.4.0 全部功能，不替代 iOS 15+ 的标准包。
+- iOS 14 请使用独立包 `AntForestPort-v3.4.1-iOS14.dylib`；该兼容包包含 v3.4.1 全部功能，不替代 iOS 15+ 的标准包。
 - 该包移除了 iOS 15 才提供的 `UISheetPresentationControllerDetent` 与 `customDetent` 引用，面板使用 iOS 14 可用的标准 PageSheet。
 - 已在 iPhone 12 Pro Max、iOS 14.2.1、支付宝 12.12.10、TrollFools 环境完成注入与功能验证。
 
 ## 使用说明
 
-1. 使用巨魔注入器 TrollFools 注入 [`AntForestPort-v3.4.0.dylib`](build/AntForestPort-v3.4.0.dylib) 到支付宝。
+1. 使用巨魔注入器 TrollFools 集成 `AntForestPort-v3.4.1-ZhiYao-arm64e.dylib`（iPhone 14 Pro / A12+）或通用包 `AntForestPort-v3.4.1-ZhiYao-universal.dylib` 到支付宝。
 2. 注入前移除旧的 `AntForestProbe.dylib` 或旧版插件，避免两个 dylib 同时 Hook 同一方法。
 3. 完全杀掉并重开支付宝，进入蚂蚁森林。
 4. 点击右侧叶子按钮；需要调整位置时，直接拖动叶子图标。静置约 2 秒后叶子会自动贴边缩小；左侧向右滑、右侧向左滑可再次展开。
@@ -144,7 +151,7 @@ TrollStore 与 TrollFools 解决的是安装、签名绕过和向目标 App 注�
 
 后台使用步骤：
 
-1. 使用 TrollFools 同时向支付宝注入 `AntForestPort-v3.4.0.dylib` 和 `ImmortalizerJailed.dylib`。
+1. 使用 TrollFools 同时向支付宝集成 `AntForestPort-v3.4.1-ZhiYao-arm64e.dylib` 和 `ImmortalizerJailed.dylib`。
 2. 完全杀掉并重新打开支付宝，进入蚂蚁森林首页。
 3. 点击叶子按钮，在收取记录面板中开启“自动收取”。
 4. 点击 ImmortalizerJailed 的浮动按钮启用保活。
@@ -166,7 +173,7 @@ TrollStore 与 TrollFools 解决的是安装、签名绕过和向目标 App 注�
 | 项目 | 当前状态 |
 | --- | --- |
 | CPU 架构 | A11 及以下使用 `arm64`；A12 及以上使用 `arm64e` |
-| iOS | 标准 v3.4.0 包支持 iOS 15 及以上；iOS 14 继续使用独立 `AntForestPort-v3.4.0-iOS14.dylib` |
+| iOS | 标准 v3.4.1 包支持 iOS 15 及以上；iOS 14 继续使用独立 `AntForestPort-v3.4.1-iOS14.dylib` |
 | 屏幕尺寸 | 使用 Auto Layout；标准版、Plus、Pro、Pro Max 均应自适应 |
 | 非越狱 | 需要巨魔商店 TrollStore 与巨魔注入器 TrollFools 都支持目标系统 |
 | 越狱 | 可手动注入 dylib；暂未提供 rootful/rootless `.deb` 包 |
@@ -204,23 +211,19 @@ TrollStore 与 TrollFools 解决的是安装、签名绕过和向目标 App 注�
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer make
 ```
 
-本地 v3.4.0 正式产物位于 `build/AntForestPort-v3.4.0.dylib` 与 `build/AntForestPort-v3.4.0-iOS14.dylib`。
-
-GitHub Release 的通用 dylib 按 `AntForestPort-v3.4.0.dylib` 命名。
+本地 v3.4.1 正式产物位于 `build/AntForestPort-v3.4.1.dylib` 与 `build/AntForestPort-v3.4.1-iOS14.dylib`；GitHub Actions 自动构建的 `arm64e` 与 `universal` ad-hoc 签名产物可通过 Actions Artifacts 下载。
 
 ## 开发分支约定
 
-- `main`：正式主干分支与发布线（当前为 v3.4.0）。
+- `main`：正式主干分支与发布线（当前为 v3.4.1）。
 - `release/v2.8.3-1`：上一正式维护线。
 - `release/v2.8.3-1-ios14`：iOS 14 独立兼容构建，单独发布，不影响 iOS 15+ 正式包。
 - `feature/earn-energy-probe`：保留“赚能量”玩法的实验与诊断记录；已验证的自动点击逻辑已合入正式开发线。
 - 后续每项新功能或缺陷修复均从独立 `feature/...` 或 `fix/...` 分支开发；真机验证后再合入新的 `release/...` 分支，避免实验代码影响稳定版。
 
-## 反馈
+## 问题反馈
 
-- TG 讨论群：[iOS_AntFore](https://t.me/iOS_AntFore)，用于日常交流、使用讨论和问题收集。
-- TG 频道：[AntFore](https://t.me/AntFore)，用于发布版本与项目动态。
-- GitHub [Issues](../../issues) 用于提交可复现的问题、兼容性反馈和设备日志，便于持续跟踪处理。
+- 通过本仓库 [Issues](https://github.com/linjianyi1998/AntForest-ZhiYao/issues) 提交可复现的问题、兼容性反馈和脱敏日志。
 
 ### 获取 `[AntForestPort]` 设备控制台日志
 
