@@ -2958,7 +2958,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     badgeIcon.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *verTitle = [[UILabel alloc] init];
-    verTitle.text = @"知遥专属版 · v3.4.0";
+    verTitle.text = @"知遥专属版 · v3.4.1";
     verTitle.font = [UIFont systemFontOfSize:18 weight:UIFontWeightBold];
     verTitle.textColor = afDeepTeal();
     verTitle.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2989,7 +2989,17 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 
     NSArray<NSDictionary *> *sections = @[
         @{
-            @"title": @"知遥版 v3.4.0 · 交互与调度增强（本次更新）",
+            @"title": @"知遥版 v3.4.1 · AI摸鱼与面板去重（本次更新）",
+            @"icon": @"sparkles",
+            @"items": @[
+                @"【AI摸鱼任务链路修复】修正 urlForSceneCode 与 effectiveUrlForSceneCode 的场景回退顺序，未打开 AI摸鱼页时后台 RPC 也使用正确的 AI摸鱼 H5 URL；finish 分支复用 aiFishBridge。",
+                @"【小游戏任务时序优化】对小游戏类任务（appId 以 2021 / 206017 开头）将 apply → finish 间隔拉长至 3.2 秒、领奖等待延迟相应调整为 5.0 秒起，避免 1 秒秒交导致校验失败。",
+                @"【AI摸鱼场景归类统一】ANTAIFISH_RESCUE_AND_RESTORE 统一优先归类到 AI摸鱼（bridge 选择、URL 回退与日志标签），不再误显示为神奇海洋，且保持服务端已验证可用的 source=ANT_OCEAN。",
+                @"【移除常用开关重复按钮】删除「常用开关」展开区内与顶部四列快捷开关重复的「自动收取」行和「后台循环」开关，仅保留顶部开关；展开区保留「收取自己能量」「自动能量雨」与「后台循环间隔」。"
+            ]
+        },
+        @{
+            @"title": @"知遥版 v3.4.0 · 交互与调度增强",
             @"icon": @"wand.and.stars",
             @"items": @[
                 @"【全局自动化总开关】主面板左上角新增电源按钮，关闭后包括收取、后台循环、定时任务与真后台保活全部停止；开启时震动反馈并给出提示。",
@@ -4234,11 +4244,11 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UIButton *versionButton = [UIButton buttonWithType:UIButtonTypeSystem];
     versionButton.translatesAutoresizingMaskIntoConstraints = NO;
 #if ENABLE_RAIN_CANVAS_PROBE
-    NSString *verTitle = @"当前版本：v3.4.0 能量雨画布探针版";
+    NSString *verTitle = @"当前版本：v3.4.1 能量雨画布探针版";
 #elif ENABLE_PROBE_LOGS
-    NSString *verTitle = @"当前版本：v3.4.0 能量雨探针版";
+    NSString *verTitle = @"当前版本：v3.4.1 能量雨探针版";
 #else
-    NSString *verTitle = @"当前版本：知遥专属版 · v3.4.0";
+    NSString *verTitle = @"当前版本：知遥专属版 · v3.4.1";
 #endif
     [versionButton setTitle:verTitle forState:UIControlStateNormal];
     [versionButton setTitleColor:afMutedColor() forState:UIControlStateNormal];

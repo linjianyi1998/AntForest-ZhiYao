@@ -3235,11 +3235,11 @@ static BOOL afIsHardBlockedFarmTask(NSString *taskType, NSString *title) {
 static NSMutableSet<NSString *> *sFarmAltAttemptedKeys = nil;
 
 - (NSString *)effectiveUrlForSceneCode:(NSString *)sceneCode {
-    if ([sceneCode containsString:@"RESCUE"] || [sceneCode containsString:@"ANTOCEAN"] || [sceneCode containsString:@"OCEAN"]) {
-        return self.oceanH5Url ?: @"https://2021003115672468.h5app.alipay.com/www/index.html?source=ANT_FOREST&showTaskPanel=yes";
-    }
     if ([sceneCode containsString:@"AIFISH"] || [sceneCode containsString:@"ANTAIFISH"]) {
         return self.aiFishH5Url ?: @"https://render.alipay.com/p/yuyan/180020010001290531/index.html?caprMode=sync&source=ANT_OCEAN";
+    }
+    if ([sceneCode containsString:@"RESCUE"] || [sceneCode containsString:@"ANTOCEAN"] || [sceneCode containsString:@"OCEAN"]) {
+        return self.oceanH5Url ?: @"https://2021003115672468.h5app.alipay.com/www/index.html?source=ANT_FOREST&showTaskPanel=yes";
     }
     if ([sceneCode containsString:@"ANTDODO"] || [sceneCode containsString:@"DODO"]) {
         return self.dodoH5Url ?: @"https://render.alipay.com/p/yuyan/180020380000000108/index.html?caprMode=sync";
@@ -5454,8 +5454,8 @@ static NSTimeInterval sLastPvpRewardClaimAt = 0;
     BOOL isMonopolyScene = [scene containsString:@"MONOPOLY"] || [scene containsString:@"HSDWY"];
     BOOL isLotteryScene = [scene containsString:@"DRAW"] || [scene containsString:@"LOTTERY"];
     BOOL isRescueScene = [scene containsString:@"RESCUE"];
-    BOOL isOceanScene = [scene containsString:@"OCEAN"] || isRescueScene;
-    BOOL isAIFishScene = [scene containsString:@"AIFISH"] && !isRescueScene;
+    BOOL isAIFishScene = [scene containsString:@"AIFISH"];
+    BOOL isOceanScene = !isAIFishScene && ([scene containsString:@"OCEAN"] || isRescueScene);
     BOOL isDodoScene = [scene containsString:@"ANTDODO"] || [scene containsString:@"DODO"];
     BOOL isOpenGreenScene = isFarmScene || isLotteryScene || isMonopolyScene || isOceanScene || isAIFishScene || isDodoScene;
     PSDJsBridge *bridge = nil;
@@ -6136,8 +6136,8 @@ static NSString *afUrlEncodeQueryComponent(NSString *str) {
     BOOL isMonopolyScene = [scene containsString:@"MONOPOLY"] || [scene containsString:@"HSDWY"];
     BOOL isLotteryScene = [scene containsString:@"DRAW"] || [scene containsString:@"LOTTERY"];
     BOOL isRescueScene = [scene containsString:@"RESCUE"];
-    BOOL isOceanScene = [scene containsString:@"OCEAN"] || isRescueScene;
-    BOOL isAIFishScene = [scene containsString:@"AIFISH"] && !isRescueScene;
+    BOOL isAIFishScene = [scene containsString:@"AIFISH"];
+    BOOL isOceanScene = !isAIFishScene && ([scene containsString:@"OCEAN"] || isRescueScene);
     BOOL isDodoScene = [scene containsString:@"ANTDODO"] || [scene containsString:@"DODO"];
     BOOL isOpenGreenScene = isLotteryScene || isMonopolyScene || isOceanScene || isAIFishScene || isDodoScene;
     PSDJsBridge *bridge = nil;
@@ -6230,8 +6230,8 @@ static NSString *afUrlEncodeQueryComponent(NSString *str) {
     BOOL isMonopolyScene = [scene containsString:@"MONOPOLY"] || [scene containsString:@"HSDWY"];
     BOOL isLotteryScene = [scene containsString:@"DRAW"] || [scene containsString:@"LOTTERY"];
     BOOL isRescueScene = [scene containsString:@"RESCUE"];
-    BOOL isOceanScene = [scene containsString:@"OCEAN"] || isRescueScene;
-    BOOL isAIFishScene = [scene containsString:@"AIFISH"] && !isRescueScene;
+    BOOL isAIFishScene = [scene containsString:@"AIFISH"];
+    BOOL isOceanScene = !isAIFishScene && ([scene containsString:@"OCEAN"] || isRescueScene);
     BOOL isDodoScene = [scene containsString:@"ANTDODO"] || [scene containsString:@"DODO"];
     BOOL isOpenGreenScene = isLotteryScene || isMonopolyScene || isOceanScene || isAIFishScene || isDodoScene;
     PSDJsBridge *bridge = nil;
