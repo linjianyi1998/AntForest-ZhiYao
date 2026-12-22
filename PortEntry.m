@@ -2959,7 +2959,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     badgeIcon.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *verTitle = [[UILabel alloc] init];
-    verTitle.text = @"知遥专属版 · v3.4.5";
+    verTitle.text = @"知遥专属版 · v3.5.0";
     verTitle.font = [UIFont systemFontOfSize:18 weight:UIFontWeightBold];
     verTitle.textColor = afDeepTeal();
     verTitle.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2990,7 +2990,18 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 
     NSArray<NSDictionary *> *sections = @[
         @{
-            @"title": @"知遥版 v3.4.5 · 自动检查更新（本次更新）",
+            @"title": @"知遥版 v3.5.0 · 合入上游 v3.3.3 核心修复（本次更新）",
+            @"icon": @"sparkles",
+            @"items": @[
+                @"【收取好友能量解耦】关闭「偷取能量」不再拦截「收取自己能量」与日常任务后台回包处理，保留知遥版全局电源总开关与任务总闸。",
+                @"【AI摸鱼防截胡与跑满】修复 alipay.antaifish.h5.homepage 因含 inTeam 被芭芭农场误截胡；单轮连摸上限提升至 60 次，新增解救小鱼状态识别与 10 秒断链看门狗续摸。",
+                @"【每日能量签到误报修复】不再用首页 energyContinuousSign 覆盖 SIGN_TODAY，无真实 signId 时不盲发空 entityId，彻底消除「尚未签到 → 签到成功」反复误报。",
+                @"【蚂蚁庄园防拦截与睡觉保护】isManorResponse 优先放行庄园专属结构（不再被 lotteryPlusInfo 误判丢弃）；夜间小鸡睡觉且食盆仍有余粮时不重复投喂，自动退避 30 分钟。",
+                @"【森林寻宝防截胡】防止农场抽抽乐启发式路由截胡 ANTFOREST drawActivity 回包。"
+            ]
+        },
+        @{
+            @"title": @"知遥版 v3.4.5 · 自动检查更新",
             @"icon": @"sparkles",
             @"items": @[
                 @"【自动检查更新 API】接入 GitHub Releases API（linjianyi1998/AntForest-ZhiYao）：打开主面板时后台每 6 小时自动检查一次最新版本；设置页新增「检查更新」按钮可随时手动检测并直达下载。"
@@ -4563,11 +4574,11 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UIButton *versionButton = [UIButton buttonWithType:UIButtonTypeSystem];
     versionButton.translatesAutoresizingMaskIntoConstraints = NO;
 #if ENABLE_RAIN_CANVAS_PROBE
-    NSString *verTitle = @"当前版本：v3.4.5 能量雨画布探针版";
+    NSString *verTitle = @"当前版本：v3.5.0 能量雨画布探针版";
 #elif ENABLE_PROBE_LOGS
-    NSString *verTitle = @"当前版本：v3.4.5 能量雨探针版";
+    NSString *verTitle = @"当前版本：v3.5.0 能量雨探针版";
 #else
-    NSString *verTitle = @"当前版本：知遥专属版 · v3.4.5";
+    NSString *verTitle = @"当前版本：知遥专属版 · v3.5.0";
 #endif
     [versionButton setTitle:verTitle forState:UIControlStateNormal];
     [versionButton setTitleColor:afMutedColor() forState:UIControlStateNormal];
