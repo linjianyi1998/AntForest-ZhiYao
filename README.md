@@ -45,7 +45,12 @@
 - 收取日志：最新记录显示在顶部；保留开关状态、本轮扫描开始/结束、浇水赠能、好友浇水和成功收取结果，并区分自己与好友能量。
 - 能量统计：今日显示 g；累计满 1,000 g 后按两位小数换算为 kg；收取成功回包会去重计入统计。
 
-> **当前版本：知遥专属版 v3.4.1**（iOS 15+ 推荐 `arm64e` 单架构包 `AntForestPort-v3.4.1-ZhiYao-arm64e.dylib` 或通用包 `AntForestPort-v3.4.1-ZhiYao-universal.dylib`；iOS 14 请使用独立兼容包 `AntForestPort-v3.4.1-iOS14.dylib`）。
+> **当前版本：知遥专属版 v3.4.2**（iOS 15+ 推荐 `arm64e` 单架构包 `AntForestPort-v3.4.2-ZhiYao-arm64e.dylib` 或通用包 `AntForestPort-v3.4.2-ZhiYao-universal.dylib`；iOS 14 请使用独立兼容包 `AntForestPort-v3.4.2-iOS14.dylib`）。
+
+## v3.4.2 更新说明（2026-12-22）
+
+- **日常任务状态面板**：主面板右上角新增「日常任务 `<状态>`」按钮，点击或长按弹出半屏「日常任务状态」面板；3 列彩色胶囊展示 12 项任务实时进度（`✓` 已完成 / `x/y` 进度 / `待跑` / `关闭`），附带 4 项能量开关、定时收取时刻及一键复制按钮。
+- **顶部 6 按钮一排布局**：全局自动化电源开关移入右侧工具按钮排，与清空 / 复制 / 浇水 / 刷新 / 设置统一为 `32×32` 圆形按钮并排显示，左侧 `今日 / 累计` 统计卡片不再被挤压截断。
 
 ## v3.4.1 更新说明（2026-12-21）
 
@@ -118,13 +123,13 @@
 
 ## iOS 14 独立版本
 
-- iOS 14 请使用独立包 `AntForestPort-v3.4.1-iOS14.dylib`；该兼容包包含 v3.4.1 全部功能，不替代 iOS 15+ 的标准包。
+- iOS 14 请使用独立包 `AntForestPort-v3.4.2-iOS14.dylib`；该兼容包包含 v3.4.2 全部功能，不替代 iOS 15+ 的标准包。
 - 该包移除了 iOS 15 才提供的 `UISheetPresentationControllerDetent` 与 `customDetent` 引用，面板使用 iOS 14 可用的标准 PageSheet。
 - 已在 iPhone 12 Pro Max、iOS 14.2.1、支付宝 12.12.10、TrollFools 环境完成注入与功能验证。
 
 ## 使用说明
 
-1. 使用巨魔注入器 TrollFools 集成 `AntForestPort-v3.4.1-ZhiYao-arm64e.dylib`（iPhone 14 Pro / A12+）或通用包 `AntForestPort-v3.4.1-ZhiYao-universal.dylib` 到支付宝。
+1. 使用巨魔注入器 TrollFools 集成 `AntForestPort-v3.4.2-ZhiYao-arm64e.dylib`（iPhone 14 Pro / A12+）或通用包 `AntForestPort-v3.4.2-ZhiYao-universal.dylib` 到支付宝。
 2. 注入前移除旧的 `AntForestProbe.dylib` 或旧版插件，避免两个 dylib 同时 Hook 同一方法。
 3. 完全杀掉并重开支付宝，进入蚂蚁森林。
 4. 点击右侧叶子按钮；需要调整位置时，直接拖动叶子图标。静置约 2 秒后叶子会自动贴边缩小；左侧向右滑、右侧向左滑可再次展开。
@@ -154,7 +159,7 @@ TrollStore 与 TrollFools 解决的是安装、签名绕过和向目标 App 注�
 
 后台使用步骤：
 
-1. 使用 TrollFools 同时向支付宝集成 `AntForestPort-v3.4.1-ZhiYao-arm64e.dylib` 和 `ImmortalizerJailed.dylib`。
+1. 使用 TrollFools 同时向支付宝集成 `AntForestPort-v3.4.2-ZhiYao-arm64e.dylib` 和 `ImmortalizerJailed.dylib`。
 2. 完全杀掉并重新打开支付宝，进入蚂蚁森林首页。
 3. 点击叶子按钮，在收取记录面板中开启“自动收取”。
 4. 点击 ImmortalizerJailed 的浮动按钮启用保活。
@@ -176,7 +181,7 @@ TrollStore 与 TrollFools 解决的是安装、签名绕过和向目标 App 注�
 | 项目 | 当前状态 |
 | --- | --- |
 | CPU 架构 | A11 及以下使用 `arm64`；A12 及以上使用 `arm64e` |
-| iOS | 标准 v3.4.1 包支持 iOS 15 及以上；iOS 14 继续使用独立 `AntForestPort-v3.4.1-iOS14.dylib` |
+| iOS | 标准 v3.4.2 包支持 iOS 15 及以上；iOS 14 继续使用独立 `AntForestPort-v3.4.2-iOS14.dylib` |
 | 屏幕尺寸 | 使用 Auto Layout；标准版、Plus、Pro、Pro Max 均应自适应 |
 | 非越狱 | 需要巨魔商店 TrollStore 与巨魔注入器 TrollFools 都支持目标系统 |
 | 越狱 | 可手动注入 dylib；暂未提供 rootful/rootless `.deb` 包 |
@@ -214,11 +219,11 @@ TrollStore 与 TrollFools 解决的是安装、签名绕过和向目标 App 注�
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer make
 ```
 
-本地 v3.4.1 正式产物位于 `build/AntForestPort-v3.4.1.dylib` 与 `build/AntForestPort-v3.4.1-iOS14.dylib`；GitHub Actions 自动构建的 `arm64e` 与 `universal` ad-hoc 签名产物可通过 Actions Artifacts 下载。
+本地 v3.4.2 正式产物位于 `build/AntForestPort-v3.4.2.dylib` 与 `build/AntForestPort-v3.4.2-iOS14.dylib`；GitHub Actions 自动构建的 `arm64e` 与 `universal` ad-hoc 签名产物可通过 Actions Artifacts 或 Releases 下载。
 
 ## 开发分支约定
 
-- `main`：正式主干分支与发布线（当前为 v3.4.1）。
+- `main`：正式主干分支与发布线（当前为 v3.4.2）。
 - `release/v2.8.3-1`：上一正式维护线。
 - `release/v2.8.3-1-ios14`：iOS 14 独立兼容构建，单独发布，不影响 iOS 15+ 正式包。
 - `feature/earn-energy-probe`：保留“赚能量”玩法的实验与诊断记录；已验证的自动点击逻辑已合入正式开发线。

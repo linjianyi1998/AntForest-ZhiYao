@@ -1589,6 +1589,7 @@ static void installEarnEnergyCollector(id controller) {
 @property (nonatomic, strong) UISwitch *loopSwitch;
 @property (nonatomic, strong) NSMutableArray<UIButton *> *shutdownTimeButtons;
 @property (nonatomic, strong) UIButton *returnTopButton;
+@property (nonatomic, strong) UIButton *dailyStatusButton;
 @property (nonatomic, assign) NSInteger unreadCount;
 @property (nonatomic, assign) NSInteger lastSeenLogCount;
 @property (nonatomic, strong) NSString *lastTopLogRaw;
@@ -2958,7 +2959,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     badgeIcon.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *verTitle = [[UILabel alloc] init];
-    verTitle.text = @"知遥专属版 · v3.4.1";
+    verTitle.text = @"知遥专属版 · v3.4.2";
     verTitle.font = [UIFont systemFontOfSize:18 weight:UIFontWeightBold];
     verTitle.textColor = afDeepTeal();
     verTitle.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2989,7 +2990,15 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 
     NSArray<NSDictionary *> *sections = @[
         @{
-            @"title": @"知遥版 v3.4.1 · AI摸鱼与面板去重（本次更新）",
+            @"title": @"知遥版 v3.4.2 · 日常任务状态与顶部布局（本次更新）",
+            @"icon": @"sparkles",
+            @"items": @[
+                @"【日常任务状态面板】主面板右上角新增「日常任务 <状态>」按钮，点击或长按弹出半屏「日常任务状态」面板，3 列胶囊展示 12 项任务实时进度（✓ 已完成 / x/y 进度 / 待跑 / 关闭），附带 4 项能量开关、定时收取时刻及一键复制按钮。",
+                @"【顶部 6 按钮一排布局】全局自动化电源开关移入右侧工具按钮排，与清空 / 复制 / 浇水 / 刷新 / 设置统一为 32×32 圆形按钮并排显示，左侧今日 / 累计统计卡片拥有更宽展示空间，避免数值被截断。"
+            ]
+        },
+        @{
+            @"title": @"知遥版 v3.4.1 · AI摸鱼与面板去重",
             @"icon": @"sparkles",
             @"items": @[
                 @"【AI摸鱼任务链路修复】修正 urlForSceneCode 与 effectiveUrlForSceneCode 的场景回退顺序，未打开 AI摸鱼页时后台 RPC 也使用正确的 AI摸鱼 H5 URL；finish 分支复用 aiFishBridge。",
@@ -4143,6 +4152,241 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 
 @end
 
+@interface AntForestDailyStatusPanel : UIViewController
+@property (nonatomic, copy) NSString *copyPayloadText;
+@end
+
+@implementation AntForestDailyStatusPanel
+
+- (UILabel *)statusPillWithText:(NSString *)text state:(NSString *)state height:(CGFloat)height {
+    UILabel *pill = [[UILabel alloc] init];
+    pill.text = text ?: @"";
+    pill.textAlignment = NSTextAlignmentCenter;
+    pill.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    pill.adjustsFontSizeToFitWidth = YES;
+    pill.minimumScaleFactor = 0.72;
+    pill.layer.cornerRadius = 10;
+    pill.layer.masksToBounds = YES;
+    pill.translatesAutoresizingMaskIntoConstraints = NO;
+    [pill.heightAnchor constraintEqualToConstant:height].active = YES;
+    if ([state isEqualToString:@"done"]) {
+        pill.backgroundColor = afThemeColor(0xE8F7EE, 1.0);
+        pill.textColor = afThemeColor(0x0E7C51, 1.0);
+    } else if ([state isEqualToString:@"partial"]) {
+        pill.backgroundColor = afThemeColor(0xFFF3DD, 1.0);
+        pill.textColor = afThemeColor(0x9A6300, 1.0);
+    } else if ([state isEqualToString:@"pending"]) {
+        pill.backgroundColor = afThemeColor(0xFCEBEC, 1.0);
+        pill.textColor = afThemeColor(0xA43C47, 1.0);
+    } else {
+        pill.backgroundColor = afThemeColor(0xF1F3F5, 1.0);
+        pill.textColor = afThemeColor(0x7A8491, 1.0);
+    }
+    return pill;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    afThemeApply(self);
+
+    NSDictionary *snap = [[AntForestManager sharedInstance] dailyTaskStatusSnapshot];
+    NSArray<NSDictionary *> *items = [snap[@"items"] isKindOfClass:NSArray.class] ? snap[@"items"] : @[];
+    NSArray<NSDictionary *> *energy = [snap[@"energy"] isKindOfClass:NSArray.class] ? snap[@"energy"] : @[];
+    NSArray<NSString *> *schedTimes = [snap[@"scheduledTimes"] isKindOfClass:NSArray.class] ? snap[@"scheduledTimes"] : @[];
+    BOOL schedOn = [snap[@"scheduledEnabled"] boolValue];
+    self.copyPayloadText = [snap[@"copyText"] isKindOfClass:NSString.class] ? snap[@"copyText"] : @"";
+
+    UIView *grabber = [[UIView alloc] init];
+    grabber.backgroundColor = afAlpha(afMutedColor(), 0.35);
+    grabber.layer.cornerRadius = 2.5;
+    grabber.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILabel *titleLabel = [[UILabel alloc] init];
+    titleLabel.text = @"日常任务状态";
+    titleLabel.font = [UIFont systemFontOfSize:19 weight:UIFontWeightBold];
+    titleLabel.textColor = afInkColor();
+    titleLabel.textAlignment = NSTextAlignmentCenter;
+    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+    // 1. 今日任务完成情况（3 列圆角胶囊网格）
+    UIView *tasksCard = [[UIView alloc] init];
+    afGlassCard(tasksCard, 20);
+    tasksCard.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILabel *tasksSub = [[UILabel alloc] init];
+    tasksSub.text = @"今日任务完成情况";
+    tasksSub.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    tasksSub.textColor = afMutedColor();
+    tasksSub.textAlignment = NSTextAlignmentCenter;
+    tasksSub.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIStackView *grid = [[UIStackView alloc] init];
+    grid.axis = UILayoutConstraintAxisVertical;
+    grid.spacing = 10;
+    grid.translatesAutoresizingMaskIntoConstraints = NO;
+
+    NSUInteger cols = 3;
+    for (NSUInteger i = 0; i < items.count; i += cols) {
+        UIStackView *row = [[UIStackView alloc] init];
+        row.axis = UILayoutConstraintAxisHorizontal;
+        row.spacing = 10;
+        row.distribution = UIStackViewDistributionFillEqually;
+        for (NSUInteger c = 0; c < cols; c++) {
+            NSUInteger idx = i + c;
+            if (idx < items.count) {
+                NSDictionary *it = items[idx];
+                [row addArrangedSubview:[self statusPillWithText:it[@"text"] state:it[@"state"] height:38]];
+            } else {
+                UIView *spacer = [[UIView alloc] init];
+                [row addArrangedSubview:spacer];
+            }
+        }
+        [grid addArrangedSubview:row];
+    }
+
+    [tasksCard addSubview:tasksSub];
+    [tasksCard addSubview:grid];
+    [NSLayoutConstraint activateConstraints:@[
+        [tasksSub.topAnchor constraintEqualToAnchor:tasksCard.topAnchor constant:14],
+        [tasksSub.leadingAnchor constraintEqualToAnchor:tasksCard.leadingAnchor constant:14],
+        [tasksSub.trailingAnchor constraintEqualToAnchor:tasksCard.trailingAnchor constant:-14],
+        [grid.topAnchor constraintEqualToAnchor:tasksSub.bottomAnchor constant:12],
+        [grid.leadingAnchor constraintEqualToAnchor:tasksCard.leadingAnchor constant:14],
+        [grid.trailingAnchor constraintEqualToAnchor:tasksCard.trailingAnchor constant:-14],
+        [grid.bottomAnchor constraintEqualToAnchor:tasksCard.bottomAnchor constant:-14],
+    ]];
+
+    // 2. 能量（4 列开关状态 + 定时收取）
+    UILabel *energySectionLabel = [[UILabel alloc] init];
+    energySectionLabel.text = @"能量";
+    energySectionLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    energySectionLabel.textColor = afMutedColor();
+    energySectionLabel.textAlignment = NSTextAlignmentCenter;
+    energySectionLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIView *energyCard = [[UIView alloc] init];
+    afGlassCard(energyCard, 20);
+    energyCard.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIStackView *energyRow = [[UIStackView alloc] init];
+    energyRow.axis = UILayoutConstraintAxisHorizontal;
+    energyRow.spacing = 8;
+    energyRow.distribution = UIStackViewDistributionFillEqually;
+    energyRow.translatesAutoresizingMaskIntoConstraints = NO;
+    for (NSDictionary *e in energy) {
+        BOOL isOn = [e[@"on"] boolValue];
+        NSString *txt = [NSString stringWithFormat:@"%@ %@", e[@"name"] ?: @"", isOn ? @"开" : @"关"];
+        [energyRow addArrangedSubview:[self statusPillWithText:txt state:(isOn ? @"done" : @"off") height:34]];
+    }
+
+    UILabel *schedTitle = [[UILabel alloc] init];
+    schedTitle.text = @"定时收取";
+    schedTitle.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    schedTitle.textColor = afInkColor();
+    schedTitle.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILabel *schedCount = [[UILabel alloc] init];
+    schedCount.text = [NSString stringWithFormat:@"%lu 个时刻", (unsigned long)schedTimes.count];
+    schedCount.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    schedCount.textColor = schedOn ? afDeepTeal() : afMutedColor();
+    schedCount.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILabel *schedDetail = [[UILabel alloc] init];
+    schedDetail.text = schedTimes.count > 0 ? [schedTimes componentsJoinedByString:@"、"] : @"未设置";
+    schedDetail.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    schedDetail.textColor = afMutedColor();
+    schedDetail.numberOfLines = 0;
+    schedDetail.translatesAutoresizingMaskIntoConstraints = NO;
+
+    [energyCard addSubview:energyRow];
+    [energyCard addSubview:schedTitle];
+    [energyCard addSubview:schedCount];
+    [energyCard addSubview:schedDetail];
+    [NSLayoutConstraint activateConstraints:@[
+        [energyRow.topAnchor constraintEqualToAnchor:energyCard.topAnchor constant:14],
+        [energyRow.leadingAnchor constraintEqualToAnchor:energyCard.leadingAnchor constant:12],
+        [energyRow.trailingAnchor constraintEqualToAnchor:energyCard.trailingAnchor constant:-12],
+        [schedTitle.topAnchor constraintEqualToAnchor:energyRow.bottomAnchor constant:14],
+        [schedTitle.leadingAnchor constraintEqualToAnchor:energyCard.leadingAnchor constant:14],
+        [schedCount.centerYAnchor constraintEqualToAnchor:schedTitle.centerYAnchor],
+        [schedCount.trailingAnchor constraintEqualToAnchor:energyCard.trailingAnchor constant:-14],
+        [schedDetail.topAnchor constraintEqualToAnchor:schedTitle.bottomAnchor constant:4],
+        [schedDetail.leadingAnchor constraintEqualToAnchor:energyCard.leadingAnchor constant:14],
+        [schedDetail.trailingAnchor constraintEqualToAnchor:energyCard.trailingAnchor constant:-14],
+        [schedDetail.bottomAnchor constraintEqualToAnchor:energyCard.bottomAnchor constant:-14],
+    ]];
+
+    UIButton *copyBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    copyBtn.backgroundColor = afAccentGreen();
+    [copyBtn setTitle:@"复制" forState:UIControlStateNormal];
+    [copyBtn setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    copyBtn.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
+    copyBtn.layer.cornerRadius = 22;
+    copyBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [copyBtn addTarget:self action:@selector(copyStatus) forControlEvents:UIControlEventTouchUpInside];
+
+    UIScrollView *scroll = [[UIScrollView alloc] init];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *content = [[UIView alloc] init];
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    [scroll addSubview:content];
+    [content addSubview:tasksCard];
+    [content addSubview:energySectionLabel];
+    [content addSubview:energyCard];
+
+    [self.view addSubview:grabber];
+    [self.view addSubview:titleLabel];
+    [self.view addSubview:scroll];
+    [self.view addSubview:copyBtn];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [grabber.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:8],
+        [grabber.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [grabber.widthAnchor constraintEqualToConstant:40],
+        [grabber.heightAnchor constraintEqualToConstant:5],
+
+        [titleLabel.topAnchor constraintEqualToAnchor:grabber.bottomAnchor constant:12],
+        [titleLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
+        [titleLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
+
+        [scroll.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:12],
+        [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:copyBtn.topAnchor constant:-12],
+
+        [content.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
+        [content.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
+        [content.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
+        [content.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
+        [content.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor],
+
+        [tasksCard.topAnchor constraintEqualToAnchor:content.topAnchor],
+        [tasksCard.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:14],
+        [tasksCard.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-14],
+
+        [energySectionLabel.topAnchor constraintEqualToAnchor:tasksCard.bottomAnchor constant:14],
+        [energySectionLabel.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:14],
+        [energySectionLabel.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-14],
+
+        [energyCard.topAnchor constraintEqualToAnchor:energySectionLabel.bottomAnchor constant:8],
+        [energyCard.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:14],
+        [energyCard.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-14],
+        [energyCard.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-8],
+
+        [copyBtn.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
+        [copyBtn.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
+        [copyBtn.heightAnchor constraintEqualToConstant:44],
+        [copyBtn.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-12],
+    ]];
+}
+
+- (void)copyStatus {
+    [UIPasteboard generalPasteboard].string = self.copyPayloadText ?: @"";
+    afShowToast(@"已复制日常任务状态");
+}
+
+@end
+
 @implementation AntForestLogPanel
 
 static UIImage *afSymbolImage(NSString *primary, NSString *fallback, CGFloat pointSize, UIImageSymbolWeight weight) {
@@ -4228,15 +4472,34 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     afGlassCard(statsCard, 20);
     statsCard.translatesAutoresizingMaskIntoConstraints = NO;
 
-    // 2. 顶部右侧：5 个圆形工具按钮（清空 / 复制 / 浇水 / 刷新扫描 / 设置）
+    // 2. 顶部右侧：6 个圆形工具按钮（全局开关 / 清空 / 复制 / 浇水 / 刷新扫描 / 设置）
+    UIButton *powerButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIImage *powerImg = [UIImage systemImageNamed:@"power" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightBold]];
+    [powerButton setImage:powerImg forState:UIControlStateNormal];
+    powerButton.tintColor = UIColor.whiteColor;
+    powerButton.backgroundColor = afAccentGreen();
+    powerButton.layer.cornerRadius = 16;
+    powerButton.layer.borderWidth = 1.5;
+    powerButton.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.9].CGColor;
+    powerButton.layer.shadowColor = afThemeCGColor(0x1E5670, 1.0);
+    powerButton.layer.shadowOpacity = 0.16;
+    powerButton.layer.shadowRadius = 8;
+    powerButton.layer.shadowOffset = CGSizeMake(0, 3);
+    powerButton.accessibilityLabel = @"全局自动化总开关";
+    powerButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [powerButton.widthAnchor constraintEqualToConstant:32].active = YES;
+    [powerButton.heightAnchor constraintEqualToConstant:32].active = YES;
+    [powerButton addTarget:self action:@selector(toggleGlobalAutomation) forControlEvents:UIControlEventTouchUpInside];
+    self.globalPowerButton = powerButton;
+
     UIButton *clearButton = [self topBarButtonWithIcon:@"trash.fill" action:@selector(clearLogs) accessibilityLabel:@"清空日志"];
     UIButton *copyButton = [self topBarButtonWithIcon:@"doc.on.doc.fill" action:@selector(copyDiagnosticLogs:) accessibilityLabel:@"复制日志"];
     UIButton *waterButton = [self topBarButtonWithIcon:@"drop.fill" action:@selector(showQuickWater) accessibilityLabel:@"好友浇水"];
     UIButton *scanButton = [self topBarButtonWithIcon:@"arrow.clockwise" action:@selector(triggerQuickScan:) accessibilityLabel:@"立即扫描"];
     UIButton *settingsButton = [self topBarButtonWithIcon:@"gearshape.fill" action:@selector(showSettings) accessibilityLabel:@"功能设置"];
-    UIStackView *rightButtons = [[UIStackView alloc] initWithArrangedSubviews:@[clearButton, copyButton, waterButton, scanButton, settingsButton]];
+    UIStackView *rightButtons = [[UIStackView alloc] initWithArrangedSubviews:@[powerButton, clearButton, copyButton, waterButton, scanButton, settingsButton]];
     rightButtons.axis = UILayoutConstraintAxisHorizontal;
-    rightButtons.spacing = 6;
+    rightButtons.spacing = 4;
     rightButtons.alignment = UIStackViewAlignmentCenter;
     rightButtons.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -4244,11 +4507,11 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UIButton *versionButton = [UIButton buttonWithType:UIButtonTypeSystem];
     versionButton.translatesAutoresizingMaskIntoConstraints = NO;
 #if ENABLE_RAIN_CANVAS_PROBE
-    NSString *verTitle = @"当前版本：v3.4.1 能量雨画布探针版";
+    NSString *verTitle = @"当前版本：v3.4.2 能量雨画布探针版";
 #elif ENABLE_PROBE_LOGS
-    NSString *verTitle = @"当前版本：v3.4.1 能量雨探针版";
+    NSString *verTitle = @"当前版本：v3.4.2 能量雨探针版";
 #else
-    NSString *verTitle = @"当前版本：知遥专属版 · v3.4.1";
+    NSString *verTitle = @"当前版本：知遥专属版 · v3.4.2";
 #endif
     [versionButton setTitle:verTitle forState:UIControlStateNormal];
     [versionButton setTitleColor:afMutedColor() forState:UIControlStateNormal];
@@ -4456,26 +4719,25 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     self.tableView.backgroundColor = [UIColor clearColor];
     self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
 
-    UIButton *powerButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    UIImage *powerImg = [UIImage systemImageNamed:@"power" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightBold]];
-    [powerButton setImage:powerImg forState:UIControlStateNormal];
-    powerButton.tintColor = UIColor.whiteColor;
-    powerButton.backgroundColor = afAccentGreen();
-    powerButton.layer.cornerRadius = 18;
-    powerButton.layer.borderWidth = 1.5;
-    powerButton.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.9].CGColor;
-    powerButton.layer.shadowColor = afThemeCGColor(0x1E5670, 1.0);
-    powerButton.layer.shadowOpacity = 0.18;
-    powerButton.layer.shadowRadius = 8;
-    powerButton.layer.shadowOffset = CGSizeMake(0, 3);
-    powerButton.accessibilityLabel = @"全局自动化总开关";
-    powerButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [powerButton addTarget:self action:@selector(toggleGlobalAutomation) forControlEvents:UIControlEventTouchUpInside];
-    self.globalPowerButton = powerButton;
-    [self.view addSubview:powerButton];
+    UIButton *dailyStatusButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    dailyStatusButton.translatesAutoresizingMaskIntoConstraints = NO;
+    dailyStatusButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    [dailyStatusButton setTitle:@"日常任务 待运行" forState:UIControlStateNormal];
+    [dailyStatusButton setTitleColor:afDeepTeal() forState:UIControlStateNormal];
+    dailyStatusButton.contentEdgeInsets = UIEdgeInsetsMake(2, 8, 2, 8);
+    dailyStatusButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.55];
+    dailyStatusButton.layer.cornerRadius = 9;
+    dailyStatusButton.accessibilityLabel = @"日常任务状态（点击或长按查看）";
+    [dailyStatusButton addTarget:self action:@selector(showDailyTaskStatus) forControlEvents:UIControlEventTouchUpInside];
+    UILongPressGestureRecognizer *dailyLP = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onDailyStatusLongPress:)];
+    dailyLP.minimumPressDuration = 0.45;
+    [dailyStatusButton addGestureRecognizer:dailyLP];
+    self.dailyStatusButton = dailyStatusButton;
+
     [self.view addSubview:grabber];
     [self.view addSubview:statsCard];
     [self.view addSubview:leftStats];
+    [self.view addSubview:dailyStatusButton];
     [self.view addSubview:rightButtons];
     [self.view addSubview:versionButton];
     [self.view addSubview:middleStack];
@@ -4504,15 +4766,15 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
         [statsCard.bottomAnchor constraintEqualToAnchor:leftStats.bottomAnchor constant:6],
         [statsCard.leadingAnchor constraintEqualToAnchor:leftStats.leadingAnchor constant:-8],
         [statsCard.trailingAnchor constraintEqualToAnchor:leftStats.trailingAnchor constant:8],
-        [powerButton.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
-        [powerButton.centerYAnchor constraintEqualToAnchor:leftStats.centerYAnchor],
-        [powerButton.widthAnchor constraintEqualToConstant:36],
-        [powerButton.heightAnchor constraintEqualToConstant:36],
         [leftStats.topAnchor constraintEqualToAnchor:grabber.bottomAnchor constant:12],
-        [leftStats.leadingAnchor constraintEqualToAnchor:powerButton.trailingAnchor constant:8],
+        [leftStats.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:22],
         [leftStats.trailingAnchor constraintLessThanOrEqualToAnchor:rightButtons.leadingAnchor constant:-8],
 
-        [rightButtons.centerYAnchor constraintEqualToAnchor:leftStats.centerYAnchor],
+        [dailyStatusButton.topAnchor constraintEqualToAnchor:grabber.bottomAnchor constant:10],
+        [dailyStatusButton.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
+        [dailyStatusButton.heightAnchor constraintEqualToConstant:20],
+
+        [rightButtons.topAnchor constraintEqualToAnchor:dailyStatusButton.bottomAnchor constant:6],
         [rightButtons.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
 
         [versionButton.topAnchor constraintEqualToAnchor:leftStats.bottomAnchor constant:16],
@@ -4691,6 +4953,25 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     });
 }
 
+- (void)showDailyTaskStatus {
+    AntForestDailyStatusPanel *panel = [[AntForestDailyStatusPanel alloc] init];
+    panel.modalPresentationStyle = UIModalPresentationPageSheet;
+    if (@available(iOS 15.0, *)) {
+        UISheetPresentationController *sheet = panel.sheetPresentationController;
+        if (sheet) {
+            sheet.detents = @[[UISheetPresentationControllerDetent mediumDetent], [UISheetPresentationControllerDetent largeDetent]];
+            sheet.prefersGrabberVisible = NO;
+            sheet.preferredCornerRadius = 28.0;
+        }
+    }
+    [self presentViewController:panel animated:YES completion:nil];
+}
+
+- (void)onDailyStatusLongPress:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateBegan) return;
+    [self showDailyTaskStatus];
+}
+
 - (void)showQuickWater {
     AntForestWaterPanel *water = [[AntForestWaterPanel alloc] init];
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:water];
@@ -4746,12 +5027,12 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
 
 - (UIButton *)topBarButtonWithIcon:(NSString *)iconName action:(SEL)action accessibilityLabel:(NSString *)label {
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
-    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightSemibold];
+    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold];
     UIImage *img = [UIImage systemImageNamed:iconName withConfiguration:config];
     [btn setImage:img forState:UIControlStateNormal];
     btn.tintColor = afDeepTeal();
     btn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.80];
-    btn.layer.cornerRadius = 17.5;
+    btn.layer.cornerRadius = 16;
     btn.layer.borderWidth = 1;
     btn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.92].CGColor;
     btn.layer.shadowColor = afThemeCGColor(0x1E5670, 1.0);
@@ -4761,8 +5042,8 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     btn.accessibilityLabel = label;
     if (action) [btn addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     btn.translatesAutoresizingMaskIntoConstraints = NO;
-    [btn.widthAnchor constraintEqualToConstant:35].active = YES;
-    [btn.heightAnchor constraintEqualToConstant:35].active = YES;
+    [btn.widthAnchor constraintEqualToConstant:32].active = YES;
+    [btn.heightAnchor constraintEqualToConstant:32].active = YES;
     return btn;
 }
 
@@ -4779,6 +5060,13 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
         self.totalLabel.text = [NSString stringWithFormat:@"累计：%.2fkg", manager.totalCollectedEnergy / 1000.0];
     } else {
         self.totalLabel.text = [NSString stringWithFormat:@"累计：%ldg", (long)manager.totalCollectedEnergy];
+    }
+    if (self.dailyStatusButton) {
+        NSDictionary *snap = [manager dailyTaskStatusSnapshot];
+        NSString *hs = snap[@"headerStatus"] ?: @"待运行";
+        [self.dailyStatusButton setTitle:[NSString stringWithFormat:@"日常任务 %@", hs] forState:UIControlStateNormal];
+        UIColor *tc = [hs isEqualToString:@"已关闭"] ? afMutedColor() : ([hs isEqualToString:@"静默中"] ? afThemeColor(0x9A6300, 1.0) : afDeepTeal());
+        [self.dailyStatusButton setTitleColor:tc forState:UIControlStateNormal];
     }
     NSArray *logs = manager.logRecord;
     NSInteger currentCount = (NSInteger)logs.count;
@@ -5321,6 +5609,13 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     NSString *time = mgr.scheduledGlobalShutdownTime ?: @"23:00";
     for (UIButton *btn in self.shutdownTimeButtons) {
         [btn setTitle:[NSString stringWithFormat:@"%@ ▾", time] forState:UIControlStateNormal];
+    }
+    if (self.dailyStatusButton) {
+        NSDictionary *snap = [mgr dailyTaskStatusSnapshot];
+        NSString *hs = snap[@"headerStatus"] ?: @"待运行";
+        [self.dailyStatusButton setTitle:[NSString stringWithFormat:@"日常任务 %@", hs] forState:UIControlStateNormal];
+        UIColor *tc = [hs isEqualToString:@"已关闭"] ? afMutedColor() : ([hs isEqualToString:@"静默中"] ? afThemeColor(0x9A6300, 1.0) : afDeepTeal());
+        [self.dailyStatusButton setTitleColor:tc forState:UIControlStateNormal];
     }
 }
 
