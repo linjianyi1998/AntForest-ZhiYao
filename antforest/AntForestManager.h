@@ -149,6 +149,8 @@ NS_ASSUME_NONNULL_BEGIN
 -(void)sendPvpAutoEnableIfNeeded:(NSDictionary *)resData pvpInfo:(NSDictionary *)pvpInfo curRec:(NSDictionary *)curRec;
 -(NSString *)riskCooldownExportText;
 -(NSDictionary *)dailyTaskStatusSnapshot;
+-(NSString *)currentPluginVersion;
+-(void)checkForUpdatesManual:(BOOL)manual completion:(nullable void (^)(BOOL hasUpdate, NSString * _Nullable latestVersion, NSString * _Nullable releaseNotes, NSString * _Nullable downloadUrl, NSString * _Nullable errorMessage))completion;
 -(NSString *)scopedFriendCacheKeyForBaseKey:(NSString *)baseKey;
 -(NSData *)accountScopedDataForKey:(NSString *)baseKey;
 -(void)setAccountScopedData:(NSData *)data forKey:(NSString *)baseKey;

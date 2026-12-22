@@ -18764,6 +18764,123 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
     };
 }
 
+#define AF_PLUGIN_VERSION @"3.4.5"
+#define AF_GITHUB_LATEST_RELEASE_API @"https://api.github.com/repos/linjianyi1998/AntForest-ZhiYao/releases/latest"
+#define AF_GITHUB_RELEASES_PAGE @"https://github.com/linjianyi1998/AntForest-ZhiYao/releases/latest"
+
+static BOOL afIsVersionNewer(NSString *remoteVersion, NSString *localVersion) {
+    if (!remoteVersion.length || !localVersion.length) return NO;
+    NSCharacterSet *trim = [NSCharacterSet characterSetWithCharactersInString:@"vV \t\r\n"];
+    NSString *r = [remoteVersion stringByTrimmingCharactersInSet:trim];
+    NSString *l = [localVersion stringByTrimmingCharactersInSet:trim];
+    if (!r.length || !l.length) return NO;
+    NSArray<NSString *> *rParts = [r componentsSeparatedByString:@"."];
+    NSArray<NSString *> *lParts = [l componentsSeparatedByString:@"."];
+    NSUInteger maxCount = MAX(rParts.count, lParts.count);
+    for (NSUInteger i = 0; i < maxCount; i++) {
+        NSInteger rv = (i < rParts.count) ? [rParts[i] integerValue] : 0;
+        NSInteger lv = (i < lParts.count) ? [lParts[i] integerValue] : 0;
+        if (rv > lv) return YES;
+        if (rv < lv) return NO;
+    }
+    return NO;
+}
+
+- (NSString *)currentPluginVersion {
+    return AF_PLUGIN_VERSION;
+}
+
+- (void)checkForUpdatesManual:(BOOL)manual completion:(void (^)(BOOL, NSString *, NSString *, NSString *, NSString *))completion {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    if (!manual) {
+        NSTimeInterval lastCheck = [defaults doubleForKey:@"lastAutoUpdateCheckAt"];
+        if (lastCheck > 0 && (now - lastCheck) < 21600.0) { // 6 小时内不重复自动请求
+            if (completion) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    completion(NO, nil, nil, nil, nil);
+                });
+            }
+            return;
+        }
+    }
+    [defaults setDouble:now forKey:@"lastAutoUpdateCheckAt"];
+
+    NSURL *apiUrl = [NSURL URLWithString:AF_GITHUB_LATEST_RELEASE_API];
+    if (!apiUrl) {
+        if (completion) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(NO, nil, nil, nil, @"更新地址无效");
+            });
+        }
+        return;
+    }
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:apiUrl];
+    req.timeoutInterval = 12.0;
+    req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+    [req setValue:[NSString stringWithFormat:@"AntForestPort-ZhiYao/%@", AF_PLUGIN_VERSION] forHTTPHeaderField:@"User-Agent"];
+
+    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        if (error || !data.length) {
+            if (completion) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    completion(NO, nil, nil, nil, error.localizedDescription ?: @"网络请求失败");
+                });
+            }
+            return;
+        }
+        NSInteger statusCode = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 200;
+        if (statusCode < 200 || statusCode >= 300) {
+            if (completion) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    completion(NO, nil, nil, nil, [NSString stringWithFormat:@"HTTP %ld", (long)statusCode]);
+                });
+            }
+            return;
+        }
+        NSError *jsonErr = nil;
+        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonErr];
+        if (jsonErr || ![json isKindOfClass:NSDictionary.class]) {
+            if (completion) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    completion(NO, nil, nil, nil, @"响应解析失败");
+                });
+            }
+            return;
+        }
+        NSString *tagName = [json[@"tag_name"] isKindOfClass:NSString.class] ? json[@"tag_name"] : @"";
+        NSString *body = [json[@"body"] isKindOfClass:NSString.class] ? json[@"body"] : @"";
+        NSString *htmlUrl = [json[@"html_url"] isKindOfClass:NSString.class] ? json[@"html_url"] : AF_GITHUB_RELEASES_PAGE;
+        NSString *downloadUrl = htmlUrl;
+        NSArray *assets = [json[@"assets"] isKindOfClass:NSArray.class] ? json[@"assets"] : nil;
+        NSString *arm64eUrl = nil;
+        NSString *universalUrl = nil;
+        for (id a in assets) {
+            if (![a isKindOfClass:NSDictionary.class]) continue;
+            NSString *aName = [a[@"name"] isKindOfClass:NSString.class] ? a[@"name"] : @"";
+            NSString *aUrl = [a[@"browser_download_url"] isKindOfClass:NSString.class] ? a[@"browser_download_url"] : @"";
+            if (!aUrl.length) continue;
+            if ([aName containsString:@"arm64e"]) arm64eUrl = aUrl;
+            else if ([aName containsString:@"universal"]) universalUrl = aUrl;
+        }
+#if defined(__arm64e__) || defined(__aarch64__)
+        if (arm64eUrl.length) downloadUrl = arm64eUrl;
+        else if (universalUrl.length) downloadUrl = universalUrl;
+#else
+        if (universalUrl.length) downloadUrl = universalUrl;
+        else if (arm64eUrl.length) downloadUrl = arm64eUrl;
+#endif
+        BOOL hasUpdate = afIsVersionNewer(tagName, AF_PLUGIN_VERSION);
+        if (completion) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(hasUpdate, tagName.length ? tagName : nil, body, downloadUrl, nil);
+            });
+        }
+    }];
+    [task resume];
+}
+
 - (NSString *)scopedFriendCacheKeyForBaseKey:(NSString *)baseKey {
     if (!baseKey.length) return baseKey ?: @"";
     NSString *uid = self.myUserId;

@@ -1,4 +1,4 @@
-name: Build AntForestPort (ZhiYao v3.4.4)
+name: Build AntForestPort (ZhiYao v3.4.5)
 
 on:
   workflow_dispatch:
@@ -22,18 +22,18 @@ jobs:
 
       - name: Extract arm64e slice & ad-hoc sign for iPhone 14 Pro (iOS 16.4.1)
         run: |
-          cp build/AntForestPort-v3.4.4.dylib build/AntForestPort-v3.4.4-ZhiYao-universal.dylib
-          lipo -thin arm64e build/AntForestPort-v3.4.4.dylib -output build/AntForestPort-v3.4.4-ZhiYao-arm64e.dylib
-          codesign --force --sign - build/AntForestPort-v3.4.4-ZhiYao-universal.dylib
-          codesign --force --sign - build/AntForestPort-v3.4.4-ZhiYao-arm64e.dylib
-          file build/AntForestPort-v3.4.4-ZhiYao-*.dylib
-          ls -lh build/AntForestPort-v3.4.4-ZhiYao-*.dylib
+          cp build/AntForestPort-v3.4.5.dylib build/AntForestPort-v3.4.5-ZhiYao-universal.dylib
+          lipo -thin arm64e build/AntForestPort-v3.4.5.dylib -output build/AntForestPort-v3.4.5-ZhiYao-arm64e.dylib
+          codesign --force --sign - build/AntForestPort-v3.4.5-ZhiYao-universal.dylib
+          codesign --force --sign - build/AntForestPort-v3.4.5-ZhiYao-arm64e.dylib
+          file build/AntForestPort-v3.4.5-ZhiYao-*.dylib
+          ls -lh build/AntForestPort-v3.4.5-ZhiYao-*.dylib
 
       - name: Upload built dylibs
         uses: actions/upload-artifact@v4
         with:
-          name: AntForestPort-v3.4.4-ZhiYao
+          name: AntForestPort-v3.4.5-ZhiYao
           path: |
-            build/AntForestPort-v3.4.4-ZhiYao-universal.dylib
-            build/AntForestPort-v3.4.4-ZhiYao-arm64e.dylib
-            build/AntForestPort-v3.4.4.dylib
+            build/AntForestPort-v3.4.5-ZhiYao-universal.dylib
+            build/AntForestPort-v3.4.5-ZhiYao-arm64e.dylib
+            build/AntForestPort-v3.4.5.dylib

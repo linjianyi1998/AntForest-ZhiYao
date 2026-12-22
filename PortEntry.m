@@ -2959,7 +2959,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     badgeIcon.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *verTitle = [[UILabel alloc] init];
-    verTitle.text = @"知遥专属版 · v3.4.4";
+    verTitle.text = @"知遥专属版 · v3.4.5";
     verTitle.font = [UIFont systemFontOfSize:18 weight:UIFontWeightBold];
     verTitle.textColor = afDeepTeal();
     verTitle.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2990,7 +2990,14 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 
     NSArray<NSDictionary *> *sections = @[
         @{
-            @"title": @"知遥版 v3.4.4 · 日常任务进度持久化（本次更新）",
+            @"title": @"知遥版 v3.4.5 · 自动检查更新（本次更新）",
+            @"icon": @"sparkles",
+            @"items": @[
+                @"【自动检查更新 API】接入 GitHub Releases API（linjianyi1998/AntForest-ZhiYao）：打开主面板时后台每 6 小时自动检查一次最新版本；设置页新增「检查更新」按钮可随时手动检测并直达下载。"
+            ]
+        },
+        @{
+            @"title": @"知遥版 v3.4.4 · 日常任务进度持久化",
             @"icon": @"sparkles",
             @"items": @[
                 @"【进度跨重启持久化】将 12 项日常任务进度（done/total 及今日已完成标记）按日期持久化写入 NSUserDefaults，重启支付宝或升级 dylib 不再清空今日进度，次日自动重置。",
@@ -3446,8 +3453,9 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UIButton *clearCacheRow = [self settingsButtonWithTitle:@"好友缓存（按账号隔离）" detail:@"好友昵称/能量球/排行榜按账号隔离保存；点击可清空当前账号浇水/能量雨好友缓存" icon:@"person.2.circle.fill" action:@selector(showClearFriendCacheConfirm)];
     UIButton *logLimitRow = [self settingsButtonWithTitle:@"日志保留上限" detail:[NSString stringWithFormat:@"当前保留 %ld 条运行日志（可选 100–1000 条）", (long)mgrS.logRetentionLimit] icon:@"list.bullet" action:@selector(showLogRetentionPicker)];
     self.logLimitRowButton = logLimitRow;
+    UIButton *checkUpdateRow = [self settingsButtonWithTitle:@"检查更新" detail:[NSString stringWithFormat:@"当前版本 v%@ · 检测 GitHub Releases 最新版本", [mgrS currentPluginVersion]] icon:@"arrow.down.circle.fill" action:@selector(checkPluginUpdates)];
     
-    [contentView addSubview:quietTipCard]; [contentView addSubview:speedCard]; [contentView addSubview:riskCooldown]; [contentView addSubview:quietWindow]; [contentView addSubview:loveTree]; [contentView addSubview:schedule]; [contentView addSubview:step]; [contentView addSubview:water]; [contentView addSubview:rainGrant]; [contentView addSubview:reviveSettingsRow]; [contentView addSubview:earn]; [contentView addSubview:ocean]; [contentView addSubview:oceanTasks]; [contentView addSubview:reward]; [contentView addSubview:aiFish]; [contentView addSubview:dodoTasks]; [contentView addSubview:farmTasks]; [contentView addSubview:goldenBean]; [contentView addSubview:manorTasks]; [contentView addSubview:manorSettingsRow]; [contentView addSubview:antVillage]; [contentView addSubview:villageStallHours]; [contentView addSubview:villageKick]; [contentView addSubview:patrolNew]; [contentView addSubview:ecoLife]; [contentView addSubview:captureRow]; [contentView addSubview:captureLogRow]; [contentView addSubview:dailyTaskRow]; [contentView addSubview:nightRow]; [contentView addSubview:shutdownRow]; [contentView addSubview:keepAliveRow]; [contentView addSubview:helpRow]; [contentView addSubview:manualRow]; [contentView addSubview:exportRiskRow]; [contentView addSubview:clearCacheRow]; [contentView addSubview:logLimitRow];
+    [contentView addSubview:quietTipCard]; [contentView addSubview:speedCard]; [contentView addSubview:riskCooldown]; [contentView addSubview:quietWindow]; [contentView addSubview:loveTree]; [contentView addSubview:schedule]; [contentView addSubview:step]; [contentView addSubview:water]; [contentView addSubview:rainGrant]; [contentView addSubview:reviveSettingsRow]; [contentView addSubview:earn]; [contentView addSubview:ocean]; [contentView addSubview:oceanTasks]; [contentView addSubview:reward]; [contentView addSubview:aiFish]; [contentView addSubview:dodoTasks]; [contentView addSubview:farmTasks]; [contentView addSubview:goldenBean]; [contentView addSubview:manorTasks]; [contentView addSubview:manorSettingsRow]; [contentView addSubview:antVillage]; [contentView addSubview:villageStallHours]; [contentView addSubview:villageKick]; [contentView addSubview:patrolNew]; [contentView addSubview:ecoLife]; [contentView addSubview:captureRow]; [contentView addSubview:captureLogRow]; [contentView addSubview:dailyTaskRow]; [contentView addSubview:nightRow]; [contentView addSubview:shutdownRow]; [contentView addSubview:keepAliveRow]; [contentView addSubview:helpRow]; [contentView addSubview:manualRow]; [contentView addSubview:exportRiskRow]; [contentView addSubview:clearCacheRow]; [contentView addSubview:logLimitRow]; [contentView addSubview:checkUpdateRow];
     [NSLayoutConstraint activateConstraints:@[
         [contentView.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor],
         [contentView.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor],
@@ -3495,7 +3503,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [exportRiskRow.topAnchor constraintEqualToAnchor:manualRow.bottomAnchor constant:12], [exportRiskRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [exportRiskRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [exportRiskRow.heightAnchor constraintEqualToConstant:70],
         [clearCacheRow.topAnchor constraintEqualToAnchor:exportRiskRow.bottomAnchor constant:12], [clearCacheRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [clearCacheRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [clearCacheRow.heightAnchor constraintEqualToConstant:70],
         [logLimitRow.topAnchor constraintEqualToAnchor:clearCacheRow.bottomAnchor constant:12], [logLimitRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [logLimitRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [logLimitRow.heightAnchor constraintEqualToConstant:70],
-        [logLimitRow.bottomAnchor constraintEqualToAnchor:contentView.bottomAnchor constant:-24],
+        [checkUpdateRow.topAnchor constraintEqualToAnchor:logLimitRow.bottomAnchor constant:12], [checkUpdateRow.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [checkUpdateRow.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [checkUpdateRow.heightAnchor constraintEqualToConstant:70],
+        [checkUpdateRow.bottomAnchor constraintEqualToAnchor:contentView.bottomAnchor constant:-24],
         [dailyTaskSwitch.trailingAnchor constraintEqualToAnchor:dailyTaskRow.trailingAnchor constant:-18], [dailyTaskSwitch.centerYAnchor constraintEqualToAnchor:dailyTaskRow.centerYAnchor],
         [nightSwitch.trailingAnchor constraintEqualToAnchor:nightRow.trailingAnchor constant:-18], [nightSwitch.centerYAnchor constraintEqualToAnchor:nightRow.centerYAnchor],
         [shutdownSwitch.trailingAnchor constraintEqualToAnchor:shutdownRow.trailingAnchor constant:-18], [shutdownSwitch.centerYAnchor constraintEqualToAnchor:shutdownRow.centerYAnchor],
@@ -3764,6 +3773,37 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [weakSelf.view setNeedsLayout];
     }]];
     [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)checkPluginUpdates {
+    afShowToast(@"正在检查更新...");
+    __weak typeof(self) weakSelf = self;
+    [[AntForestManager sharedInstance] checkForUpdatesManual:YES completion:^(BOOL hasUpdate, NSString *latestVersion, NSString *releaseNotes, NSString *downloadUrl, NSString *errorMessage) {
+        typeof(self) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        if (errorMessage.length) {
+            afShowToast([NSString stringWithFormat:@"检查更新失败：%@", errorMessage]);
+            return;
+        }
+        if (!hasUpdate) {
+            afShowToast([NSString stringWithFormat:@"当前已是最新版本 v%@", [[AntForestManager sharedInstance] currentPluginVersion]]);
+            return;
+        }
+        NSString *msg = releaseNotes.length ? (releaseNotes.length > 320 ? [[releaseNotes substringToIndex:320] stringByAppendingString:@"..."] : releaseNotes) : @"发现新版本可用，前往 GitHub Releases 下载最新 dylib。";
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"发现新版本 %@", latestVersion ?: @""] message:msg preferredStyle:UIAlertControllerStyleAlert];
+        if (downloadUrl.length) {
+            [alert addAction:[UIAlertAction actionWithTitle:@"前往下载" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+                NSURL *u = [NSURL URLWithString:downloadUrl];
+                if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+            }]];
+            [alert addAction:[UIAlertAction actionWithTitle:@"复制链接" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+                [UIPasteboard generalPasteboard].string = downloadUrl;
+                afShowToast(@"已复制下载链接");
+            }]];
+        }
+        [alert addAction:[UIAlertAction actionWithTitle:@"稍后" style:UIAlertActionStyleCancel handler:nil]];
+        [strongSelf presentViewController:alert animated:YES completion:nil];
+    }];
 }
 
 - (void)showLogRetentionPicker {
@@ -4523,11 +4563,11 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UIButton *versionButton = [UIButton buttonWithType:UIButtonTypeSystem];
     versionButton.translatesAutoresizingMaskIntoConstraints = NO;
 #if ENABLE_RAIN_CANVAS_PROBE
-    NSString *verTitle = @"当前版本：v3.4.4 能量雨画布探针版";
+    NSString *verTitle = @"当前版本：v3.4.5 能量雨画布探针版";
 #elif ENABLE_PROBE_LOGS
-    NSString *verTitle = @"当前版本：v3.4.4 能量雨探针版";
+    NSString *verTitle = @"当前版本：v3.4.5 能量雨探针版";
 #else
-    NSString *verTitle = @"当前版本：知遥专属版 · v3.4.4";
+    NSString *verTitle = @"当前版本：知遥专属版 · v3.4.5";
 #endif
     [versionButton setTitle:verTitle forState:UIControlStateNormal];
     [versionButton setTitleColor:afMutedColor() forState:UIControlStateNormal];
@@ -4822,6 +4862,26 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     [self syncQuickSwitchStates];
     [self updateGlobalAutomationButton];
     [self refresh];
+    __weak typeof(self) weakUpdateSelf = self;
+    [[AntForestManager sharedInstance] checkForUpdatesManual:NO completion:^(BOOL hasUpdate, NSString *latestVersion, NSString *releaseNotes, NSString *downloadUrl, NSString *errorMessage) {
+        typeof(self) strongSelf = weakUpdateSelf;
+        if (!strongSelf || !hasUpdate || !latestVersion.length || errorMessage.length) return;
+        NSString *dismissKey = @"dismissedUpdateVersion";
+        if ([[NSUserDefaults.standardUserDefaults stringForKey:dismissKey] isEqualToString:latestVersion]) return;
+        if (strongSelf.presentedViewController) return;
+        NSString *msg = releaseNotes.length ? (releaseNotes.length > 300 ? [[releaseNotes substringToIndex:300] stringByAppendingString:@"..."] : releaseNotes) : @"发现新版本可用，前往下载最新 dylib。";
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"发现新版本 %@", latestVersion] message:msg preferredStyle:UIAlertControllerStyleAlert];
+        if (downloadUrl.length) {
+            [alert addAction:[UIAlertAction actionWithTitle:@"前往下载" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+                NSURL *u = [NSURL URLWithString:downloadUrl];
+                if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+            }]];
+        }
+        [alert addAction:[UIAlertAction actionWithTitle:@"忽略此版本" style:UIAlertActionStyleCancel handler:^(__unused UIAlertAction *action) {
+            [NSUserDefaults.standardUserDefaults setObject:latestVersion forKey:dismissKey];
+        }]];
+        [strongSelf presentViewController:alert animated:YES completion:nil];
+    }];
 }
 
 - (UIStackView *)compactStatRowWithIcon:(NSString *)iconName label:(UILabel *)label {
