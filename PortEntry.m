@@ -4153,7 +4153,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 @end
 
 @interface AntForestDailyStatusPanel : UIViewController
-@property (nonatomic, copy) NSString *copyPayloadText;
+@property (nonatomic, copy) NSString *exportSummaryText;
 @end
 
 @implementation AntForestDailyStatusPanel
@@ -4194,7 +4194,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     NSArray<NSDictionary *> *energy = [snap[@"energy"] isKindOfClass:NSArray.class] ? snap[@"energy"] : @[];
     NSArray<NSString *> *schedTimes = [snap[@"scheduledTimes"] isKindOfClass:NSArray.class] ? snap[@"scheduledTimes"] : @[];
     BOOL schedOn = [snap[@"scheduledEnabled"] boolValue];
-    self.copyPayloadText = [snap[@"copyText"] isKindOfClass:NSString.class] ? snap[@"copyText"] : @"";
+    self.exportSummaryText = [snap[@"copyText"] isKindOfClass:NSString.class] ? snap[@"copyText"] : @"";
 
     UIView *grabber = [[UIView alloc] init];
     grabber.backgroundColor = afAlpha(afMutedColor(), 0.35);
@@ -4381,7 +4381,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 }
 
 - (void)copyStatus {
-    [UIPasteboard generalPasteboard].string = self.copyPayloadText ?: @"";
+    [UIPasteboard generalPasteboard].string = self.exportSummaryText ?: @"";
     afShowToast(@"已复制日常任务状态");
 }
 
