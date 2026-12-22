@@ -2625,8 +2625,25 @@ static void afEnsureDailyModuleProgress(void) {
     NSString *today = getCurrentDateString();
     if (!sDailyModuleProgress || ![sDailyModuleProgressDate isEqualToString:today]) {
         sDailyModuleProgressDate = [today copy];
-        sDailyModuleProgress = [NSMutableDictionary dictionary];
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        NSString *savedDate = [defaults stringForKey:@"daily_module_progress_date"];
+        NSDictionary *savedMap = [defaults dictionaryForKey:@"daily_module_progress_map"];
+        if ([savedDate isEqualToString:today] && [savedMap isKindOfClass:NSDictionary.class]) {
+            sDailyModuleProgress = [savedMap mutableCopy];
+        } else {
+            sDailyModuleProgress = [NSMutableDictionary dictionary];
+            [defaults setObject:today forKey:@"daily_module_progress_date"];
+            [defaults setObject:@{} forKey:@"daily_module_progress_map"];
+        }
     }
+}
+
+static void afSaveDailyModuleProgress(void) {
+    if (!sDailyModuleProgressDate.length || !sDailyModuleProgress) return;
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setObject:sDailyModuleProgressDate forKey:@"daily_module_progress_date"];
+    [defaults setObject:[sDailyModuleProgress copy] forKey:@"daily_module_progress_map"];
+    [defaults synchronize];
 }
 
 static NSString *afModuleKeyForSceneCode(NSString *sceneCode) {
@@ -2655,11 +2672,13 @@ static void afRecordDailyModuleProgress(NSString *moduleKey, NSInteger done, NSI
         NSInteger prevDone = [prev[@"done"] integerValue];
         NSInteger prevTotal = [prev[@"total"] integerValue];
         if (total < prevTotal && done < prevDone) return;
+        if (prevDone == done && prevTotal == total) return;
         sDailyModuleProgress[moduleKey] = @{
             @"done": @(done),
             @"total": @(total),
             @"updated": @([[NSDate date] timeIntervalSince1970])
         };
+        afSaveDailyModuleProgress();
     }
 }
 static NSMutableSet<NSString *> *gDailyLoggedClaimKeys = nil;
@@ -18643,8 +18662,20 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
         return NO;
     };
     BOOL globalOn = self.enableGlobalAutomation && self.enableDailyTasks;
-    NSDictionary *(^makeItem)(NSString *, NSString *, BOOL, NSArray<NSString *> *, NSArray<NSString *> *) =
-        ^NSDictionary *(NSString *name, NSString *modKey, BOOL enabled, NSArray<NSString *> *doneLogs, NSArray<NSString *> *completedKeys) {
+    NSInteger (^completedCountForTokens)(NSArray<NSString *> *, BOOL) = ^NSInteger(NSArray<NSString *> *tokens, BOOL excludeAIFish) {
+        if (!tokens.count || !completedCopy.count) return 0;
+        NSInteger cnt = 0;
+        for (NSString *ck in completedCopy) {
+            if (![ck isKindOfClass:NSString.class]) continue;
+            if (excludeAIFish && [ck containsString:@"AIFISH"]) continue;
+            for (NSString *tk in tokens) {
+                if ([ck containsString:tk]) { cnt++; break; }
+            }
+        }
+        return cnt;
+    };
+    NSDictionary *(^makeItem)(NSString *, NSString *, BOOL, NSArray<NSString *> *, NSArray<NSString *> *, BOOL) =
+        ^NSDictionary *(NSString *name, NSString *modKey, BOOL enabled, NSArray<NSString *> *doneLogs, NSArray<NSString *> *completedTokens, BOOL excludeAIFish) {
         if (!enabled || !self.enableGlobalAutomation) {
             return @{@"name": name, @"state": @"off", @"text": [NSString stringWithFormat:@"%@ 关闭", name]};
         }
@@ -18659,30 +18690,32 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
                 return @{@"name": name, @"state": @"partial", @"text": [NSString stringWithFormat:@"%@ %ld/%ld", name, (long)done, (long)total]};
             }
         }
-        for (NSString *ck in completedKeys) {
-            if ([completedCopy containsObject:ck]) {
-                return @{@"name": name, @"state": @"done", @"text": [NSString stringWithFormat:@"%@ ✓", name]};
-            }
-        }
         if (logDoneToday(doneLogs)) {
+            if (modKey.length) {
+                afRecordDailyModuleProgress(modKey, 1, 1);
+            }
             return @{@"name": name, @"state": @"done", @"text": [NSString stringWithFormat:@"%@ ✓", name]};
+        }
+        NSInteger cachedDone = completedCountForTokens(completedTokens, excludeAIFish);
+        if (cachedDone > 0) {
+            return @{@"name": name, @"state": @"partial", @"text": [NSString stringWithFormat:@"%@ 已完%ld", name, (long)cachedDone]};
         }
         return @{@"name": name, @"state": @"pending", @"text": [NSString stringWithFormat:@"%@ 待跑", name]};
     };
 
     NSArray<NSDictionary *> *items = @[
-        makeItem(@"能量雨", nil, self.enableAutoRain, @[@"能量雨：后台自动满分收取成功", @"能量雨：今日场次已完成", @"能量雨：已检查今日能量雨状态，今日暂无可用场次", @"能量雨：今日"], @[]),
-        makeItem(@"打地鼠", nil, self.enableAutoEarn, @[@"打地鼠：后台 6 秒拼手速结算成功", @"打地鼠：后台 6 秒拼手速本轮已结束", @"打地鼠：今日暂无可用场次", @"打地鼠：今日"], @[]),
-        makeItem(@"光盘", nil, self.enableAutoEcoLife, @[@"光盘行动：后台自动打卡完成", @"光盘行动：今日已完成光盘打卡", @"光盘行动：今日"], @[]),
-        makeItem(@"庄园", @"MANOR", self.enableAutoManor && globalOn, @[@"蚂蚁庄园：今日", @"蚂蚁庄园：当前所有"], @[]),
-        makeItem(@"金豆", nil, self.enableAutoGoldenBean && globalOn, @[@"金豆夺宝：金豆乐园砸蛋", @"金豆夺宝：金猫矿工下钩", @"金豆夺宝：求签夺宝", @"金豆夺宝：今日"], @[]),
-        makeItem(@"农场", @"FARM", self.enableAutoFarmTasks && globalOn, @[@"芭芭农场：当前所有任务奖励已全部领取完毕"], @[]),
-        makeItem(@"领奖励", @"REWARD", self.enableAutoRewardTasks && globalOn, @[@"领奖励：本轮常规任务与阶梯大奖已全部调度执行完毕"], @[]),
-        makeItem(@"保护地", @"MONOPOLY", self.enableAutoPatrolNew && globalOn, @[@"新版保护地：当前所有任务奖励已全部领取完毕"], @[]),
-        makeItem(@"海洋", @"OCEAN", (self.enableCleanOcean || self.enableAutoOceanTasks) && globalOn, @[@"神奇海洋：当前所有有效海洋任务与拼图已全部领取完毕"], @[]),
-        makeItem(@"摸鱼", @"AIFISH", self.enableAutoAIFish && globalOn, @[@"AI摸鱼：当前所有任务奖励已全部领取完毕", @"AI摸鱼：今日可用摸鱼次数已全部摸完"], @[]),
-        makeItem(@"物种", @"DODO", self.enableAutoDodoTasks && globalOn, @[@"神奇物种：今日免费抽卡机会已全部用完"], @[]),
-        makeItem(@"新村", nil, self.enableAutoAntVillage && globalOn, @[@"蚂蚁新村 · 今日罚单已全部贴完", @"蚂蚁新村 · 当前账号未开通蚂蚁新村，今日不再检查", @"蚂蚁新村 · 已发起今日加速产币签到"], @[])
+        makeItem(@"能量雨", @"RAIN", self.enableAutoRain, @[@"能量雨：后台自动满分收取成功", @"能量雨：今日场次已完成", @"能量雨：已检查今日能量雨状态，今日暂无可用场次", @"能量雨：今日"], @[], NO),
+        makeItem(@"打地鼠", @"EARN", self.enableAutoEarn, @[@"打地鼠：后台 6 秒拼手速结算成功", @"打地鼠：后台 6 秒拼手速本轮已结束", @"打地鼠：今日暂无可用场次", @"打地鼠：今日"], @[], NO),
+        makeItem(@"光盘", @"ECOLIFE", self.enableAutoEcoLife, @[@"光盘行动：后台自动打卡完成", @"光盘行动：今日已完成光盘打卡", @"光盘行动：今日"], @[], NO),
+        makeItem(@"庄园", @"MANOR", self.enableAutoManor && globalOn, @[@"蚂蚁庄园：今日", @"蚂蚁庄园：当前所有"], @[@"ANTFARM_FOOD", @"MANOR"], NO),
+        makeItem(@"金豆", @"GOLDENBEAN", self.enableAutoGoldenBean && globalOn, @[@"金豆夺宝：金豆乐园砸蛋", @"金豆夺宝：金猫矿工下钩", @"金豆夺宝：求签夺宝", @"金豆夺宝：今日"], @[@"GOLDEN_BEAN", @"GOLDENBEAN"], NO),
+        makeItem(@"农场", @"FARM", self.enableAutoFarmTasks && globalOn, @[@"芭芭农场：当前所有任务奖励已全部领取完毕"], @[@"FARM", @"ORCHARD", @"BABA_"], NO),
+        makeItem(@"领奖励", @"REWARD", self.enableAutoRewardTasks && globalOn, @[@"领奖励：本轮常规任务与阶梯大奖已全部调度执行完毕"], @[@"VITALITY", @"DRAW", @"LOTTERY", @"LEYUAN", @"SIGN_TODAY"], NO),
+        makeItem(@"保护地", @"MONOPOLY", self.enableAutoPatrolNew && globalOn, @[@"新版保护地：当前所有任务奖励已全部领取完毕"], @[@"MONOPOLY", @"HSDWY"], NO),
+        makeItem(@"海洋", @"OCEAN", (self.enableCleanOcean || self.enableAutoOceanTasks) && globalOn, @[@"神奇海洋：当前所有有效海洋任务与拼图已全部领取完毕"], @[@"OCEAN", @"RESCUE"], YES),
+        makeItem(@"摸鱼", @"AIFISH", self.enableAutoAIFish && globalOn, @[@"AI摸鱼：当前所有任务奖励已全部领取完毕", @"AI摸鱼：今日可用摸鱼次数已全部摸完"], @[@"AIFISH"], NO),
+        makeItem(@"物种", @"DODO", self.enableAutoDodoTasks && globalOn, @[@"神奇物种：今日免费抽卡机会已全部用完"], @[@"ANTDODO", @"DODO"], NO),
+        makeItem(@"新村", @"VILLAGE", self.enableAutoAntVillage && globalOn, @[@"蚂蚁新村 · 今日罚单已全部贴完", @"蚂蚁新村 · 当前账号未开通蚂蚁新村，今日不再检查", @"蚂蚁新村 · 已发起今日加速产币签到"], @[], NO)
     ];
 
     NSString *headerStatus = @"待运行";

@@ -2959,7 +2959,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     badgeIcon.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *verTitle = [[UILabel alloc] init];
-    verTitle.text = @"知遥专属版 · v3.4.3";
+    verTitle.text = @"知遥专属版 · v3.4.4";
     verTitle.font = [UIFont systemFontOfSize:18 weight:UIFontWeightBold];
     verTitle.textColor = afDeepTeal();
     verTitle.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2990,7 +2990,15 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 
     NSArray<NSDictionary *> *sections = @[
         @{
-            @"title": @"知遥版 v3.4.3 · 状态判定与去重优化（本次更新）",
+            @"title": @"知遥版 v3.4.4 · 日常任务进度持久化（本次更新）",
+            @"icon": @"sparkles",
+            @"items": @[
+                @"【进度跨重启持久化】将 12 项日常任务进度（done/total 及今日已完成标记）按日期持久化写入 NSUserDefaults，重启支付宝或升级 dylib 不再清空今日进度，次日自动重置。",
+                @"【接入已完成任务缓存】若某个模块尚未收到最新列表回包，自动读取已持久化的 gDailyCompletedTasks 按场景前缀统计今日已完成数，显示「已完N」而不是误显为「待跑」。"
+            ]
+        },
+        @{
+            @"title": @"知遥版 v3.4.3 · 状态判定与去重优化",
             @"icon": @"sparkles",
             @"items": @[
                 @"【修复日常任务状态关键字】修正能量雨、打地鼠、光盘、金豆、新村（使用中点「·」）5 个模块的完成日志匹配关键字，完成后状态胶囊可正确显示为 ✓ 而不再误显为「待跑」。",
@@ -4515,11 +4523,11 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UIButton *versionButton = [UIButton buttonWithType:UIButtonTypeSystem];
     versionButton.translatesAutoresizingMaskIntoConstraints = NO;
 #if ENABLE_RAIN_CANVAS_PROBE
-    NSString *verTitle = @"当前版本：v3.4.3 能量雨画布探针版";
+    NSString *verTitle = @"当前版本：v3.4.4 能量雨画布探针版";
 #elif ENABLE_PROBE_LOGS
-    NSString *verTitle = @"当前版本：v3.4.3 能量雨探针版";
+    NSString *verTitle = @"当前版本：v3.4.4 能量雨探针版";
 #else
-    NSString *verTitle = @"当前版本：知遥专属版 · v3.4.3";
+    NSString *verTitle = @"当前版本：知遥专属版 · v3.4.4";
 #endif
     [versionButton setTitle:verTitle forState:UIControlStateNormal];
     [versionButton setTitleColor:afMutedColor() forState:UIControlStateNormal];
