@@ -2959,7 +2959,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     badgeIcon.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *verTitle = [[UILabel alloc] init];
-    verTitle.text = @"知遥专属版 · v3.4.2";
+    verTitle.text = @"知遥专属版 · v3.4.3";
     verTitle.font = [UIFont systemFontOfSize:18 weight:UIFontWeightBold];
     verTitle.textColor = afDeepTeal();
     verTitle.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2990,7 +2990,15 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 
     NSArray<NSDictionary *> *sections = @[
         @{
-            @"title": @"知遥版 v3.4.2 · 日常任务状态与顶部布局（本次更新）",
+            @"title": @"知遥版 v3.4.3 · 状态判定与去重优化（本次更新）",
+            @"icon": @"sparkles",
+            @"items": @[
+                @"【修复日常任务状态关键字】修正能量雨、打地鼠、光盘、金豆、新村（使用中点「·」）5 个模块的完成日志匹配关键字，完成后状态胶囊可正确显示为 ✓ 而不再误显为「待跑」。",
+                @"【去除重复任务列表请求】同时开启神奇海洋与 AI摸鱼时，ANTAIFISH_RESCUE_AND_RESTORE 仅由 AI摸鱼统一拉取，不再重复发起列表请求。"
+            ]
+        },
+        @{
+            @"title": @"知遥版 v3.4.2 · 日常任务状态与顶部布局",
             @"icon": @"sparkles",
             @"items": @[
                 @"【日常任务状态面板】主面板右上角新增「日常任务 <状态>」按钮，点击或长按弹出半屏「日常任务状态」面板，3 列胶囊展示 12 项任务实时进度（✓ 已完成 / x/y 进度 / 待跑 / 关闭），附带 4 项能量开关、定时收取时刻及一键复制按钮。",
@@ -4507,11 +4515,11 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UIButton *versionButton = [UIButton buttonWithType:UIButtonTypeSystem];
     versionButton.translatesAutoresizingMaskIntoConstraints = NO;
 #if ENABLE_RAIN_CANVAS_PROBE
-    NSString *verTitle = @"当前版本：v3.4.2 能量雨画布探针版";
+    NSString *verTitle = @"当前版本：v3.4.3 能量雨画布探针版";
 #elif ENABLE_PROBE_LOGS
-    NSString *verTitle = @"当前版本：v3.4.2 能量雨探针版";
+    NSString *verTitle = @"当前版本：v3.4.3 能量雨探针版";
 #else
-    NSString *verTitle = @"当前版本：知遥专属版 · v3.4.2";
+    NSString *verTitle = @"当前版本：知遥专属版 · v3.4.3";
 #endif
     [versionButton setTitle:verTitle forState:UIControlStateNormal];
     [versionButton setTitleColor:afMutedColor() forState:UIControlStateNormal];

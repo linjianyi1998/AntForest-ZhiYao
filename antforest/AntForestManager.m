@@ -3771,9 +3771,11 @@ static NSString *sOceanQuizCompletedDate = nil;
     NSString *argOceanHome = [NSString stringWithFormat:@"[{\"handlerName\":\"rpc\",\"data\":{\"operationType\":\"alipay.antocean.ocean.h5.queryHomePage\",\"showError\":false,\"showLoading\":false,\"requestData\":[{\"source\":\"ANT_FOREST\",\"uniqueId\":\"%@\",\"version\":\"20241203\"}],\"getResponse\":true},\"callbackId\":\"rpc_%@.%@\"}]", uniqueIdHome, timeStamp, randHome];
     [bridge _doFlushMessageQueue:argOceanHome url:urlOcean];
     
-    // 4. ANTAIFISH_RESCUE_AND_RESTORE (海洋救助动物任务，如逛一逛惊喜市集等，补充 OpenGreen 任务网关)
-    NSString *argOceanRescue = [NSString stringWithFormat:@"[{\"handlerName\":\"rpc\",\"data\":{\"operationType\":\"com.alipay.antieptask.listTaskopengreen\",\"showError\":false,\"showLoading\":false,\"headers\":{\"source\":\"chInfo_ch_appcenter__chsub_9patch\",\"ags-source\":\"chInfo_ch_appcenter__chsub_9patch\"},\"requestData\":[{\"sceneCode\":\"ANTAIFISH_RESCUE_AND_RESTORE\",\"source\":\"ANT_OCEAN\",\"requestType\":\"RPC\"}],\"getResponse\":true},\"callbackId\":\"rpc_%@.%@\"}]", timeStamp, [AntForestManager getNumberRandom:15]];
-    [bridge _doFlushMessageQueue:argOceanRescue url:urlOcean];
+    // 4. ANTAIFISH_RESCUE_AND_RESTORE (海洋救助动物任务；若已开启 AI摸鱼则由 queryAIFishTaskListWithForce 统一拉取，避免重复请求)
+    if (!self.enableAutoAIFish) {
+        NSString *argOceanRescue = [NSString stringWithFormat:@"[{\"handlerName\":\"rpc\",\"data\":{\"operationType\":\"com.alipay.antieptask.listTaskopengreen\",\"showError\":false,\"showLoading\":false,\"headers\":{\"source\":\"chInfo_ch_appcenter__chsub_9patch\",\"ags-source\":\"chInfo_ch_appcenter__chsub_9patch\"},\"requestData\":[{\"sceneCode\":\"ANTAIFISH_RESCUE_AND_RESTORE\",\"source\":\"ANT_OCEAN\",\"requestType\":\"RPC\"}],\"getResponse\":true},\"callbackId\":\"rpc_%@.%@\"}]", timeStamp, [AntForestManager getNumberRandom:15]];
+        [bridge _doFlushMessageQueue:argOceanRescue url:urlOcean];
+    }
     
     // 5. 神奇海洋每日自动答题（错峰 1.2s 触发，避免与前 4 个同毫秒 RPC 并发拥堵）
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -18669,18 +18671,18 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
     };
 
     NSArray<NSDictionary *> *items = @[
-        makeItem(@"能量雨", nil, self.enableAutoRain, @[@"能量雨：今日", @"能量雨：已结束", @"能量雨结算", @"能量雨：完成"], @[]),
-        makeItem(@"打地鼠", nil, self.enableAutoEarn, @[@"打地鼠：今日", @"打地鼠结算", @"赚能量：今日"], @[]),
-        makeItem(@"光盘", nil, self.enableAutoEcoLife, @[@"光盘行动：今日", @"绿色生活打卡：今日已完成", @"绿色打卡：今日"], @[]),
+        makeItem(@"能量雨", nil, self.enableAutoRain, @[@"能量雨：后台自动满分收取成功", @"能量雨：今日场次已完成", @"能量雨：已检查今日能量雨状态，今日暂无可用场次", @"能量雨：今日"], @[]),
+        makeItem(@"打地鼠", nil, self.enableAutoEarn, @[@"打地鼠：后台 6 秒拼手速结算成功", @"打地鼠：后台 6 秒拼手速本轮已结束", @"打地鼠：今日暂无可用场次", @"打地鼠：今日"], @[]),
+        makeItem(@"光盘", nil, self.enableAutoEcoLife, @[@"光盘行动：后台自动打卡完成", @"光盘行动：今日已完成光盘打卡", @"光盘行动：今日"], @[]),
         makeItem(@"庄园", @"MANOR", self.enableAutoManor && globalOn, @[@"蚂蚁庄园：今日", @"蚂蚁庄园：当前所有"], @[]),
-        makeItem(@"金豆", nil, self.enableAutoGoldenBean && globalOn, @[@"金豆夺宝：今日", @"金豆夺宝：当前无"], @[]),
+        makeItem(@"金豆", nil, self.enableAutoGoldenBean && globalOn, @[@"金豆夺宝：金豆乐园砸蛋", @"金豆夺宝：金猫矿工下钩", @"金豆夺宝：求签夺宝", @"金豆夺宝：今日"], @[]),
         makeItem(@"农场", @"FARM", self.enableAutoFarmTasks && globalOn, @[@"芭芭农场：当前所有任务奖励已全部领取完毕"], @[]),
         makeItem(@"领奖励", @"REWARD", self.enableAutoRewardTasks && globalOn, @[@"领奖励：本轮常规任务与阶梯大奖已全部调度执行完毕"], @[]),
         makeItem(@"保护地", @"MONOPOLY", self.enableAutoPatrolNew && globalOn, @[@"新版保护地：当前所有任务奖励已全部领取完毕"], @[]),
         makeItem(@"海洋", @"OCEAN", (self.enableCleanOcean || self.enableAutoOceanTasks) && globalOn, @[@"神奇海洋：当前所有有效海洋任务与拼图已全部领取完毕"], @[]),
         makeItem(@"摸鱼", @"AIFISH", self.enableAutoAIFish && globalOn, @[@"AI摸鱼：当前所有任务奖励已全部领取完毕", @"AI摸鱼：今日可用摸鱼次数已全部摸完"], @[]),
         makeItem(@"物种", @"DODO", self.enableAutoDodoTasks && globalOn, @[@"神奇物种：今日免费抽卡机会已全部用完"], @[]),
-        makeItem(@"新村", nil, self.enableAutoAntVillage && globalOn, @[@"蚂蚁新村：今日", @"蚂蚁新村：当前无"], @[])
+        makeItem(@"新村", nil, self.enableAutoAntVillage && globalOn, @[@"蚂蚁新村 · 今日罚单已全部贴完", @"蚂蚁新村 · 当前账号未开通蚂蚁新村，今日不再检查", @"蚂蚁新村 · 已发起今日加速产币签到"], @[])
     ];
 
     NSString *headerStatus = @"待运行";
