@@ -18861,7 +18861,7 @@ static NSDictionary *parseAntVillageBizInfo(id rawBizInfo) {
     };
 }
 
-#define AF_PLUGIN_VERSION @"3.5.0"
+#define AF_PLUGIN_VERSION @"3.5.1"
 #define AF_GITHUB_LATEST_RELEASE_API @"https://api.github.com/repos/linjianyi1998/AntForest-ZhiYao/releases/latest"
 #define AF_GITHUB_RELEASES_PAGE @"https://github.com/linjianyi1998/AntForest-ZhiYao/releases/latest"
 

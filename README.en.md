@@ -18,11 +18,11 @@ This project is based on [qsirwyk/AntForestOneCollect](https://github.com/qsirwy
 
 ## Download
 
-Pre-built dylibs are available directly from [Releases (v3.5.0)](https://github.com/linjianyi1998/AntForest-ZhiYao/releases/tag/v3.5.0):
+Pre-built dylibs are available directly from [Releases (v3.5.1)](https://github.com/linjianyi1998/AntForest-ZhiYao/releases/tag/v3.5.1):
 
-- **iPhone 14 Pro / A12+ (iOS 15+)**: `AntForestPort-v3.5.0-ZhiYao-arm64e.dylib` (ad-hoc signed)
-- **Universal (`arm64 + arm64e`)**: `AntForestPort-v3.5.0-ZhiYao-universal.dylib` (ad-hoc signed) or `AntForestPort-v3.5.0.dylib`
-- **iOS 14**: Use the standalone `AntForestPort-v3.5.0-iOS14.dylib` build (replaces iOS 15-only sheet detents with standard PageSheet).
+- **iPhone 14 Pro / A12+ (iOS 15+)**: `AntForestPort-v3.5.1-ZhiYao-arm64e.dylib` (ad-hoc signed)
+- **Universal (`arm64 + arm64e`)**: `AntForestPort-v3.5.1-ZhiYao-universal.dylib` (ad-hoc signed) or `AntForestPort-v3.5.1.dylib`
+- **iOS 14**: Use the standalone `AntForestPort-v3.5.1-iOS14.dylib` build (replaces iOS 15-only sheet detents with standard PageSheet).
 
 ## Highlights
 
@@ -40,6 +40,10 @@ Pre-built dylibs are available directly from [Releases (v3.5.0)](https://github.
   - Baba Farm (`芭芭农场`), Ant Manor (`蚂蚁庄园`: feeding, recall, drive-away, ordered friend hiring, draw tasks), Ant Village (`蚂蚁新村`: stall reopen at previous friend's village), New Reserve (`新版保护地`), Eco Life (`光盘行动` & green check-in)
   - Step Simulation
 - **Stability & Diagnostics**: Serialized RPC request queue with 250ms deduplication, progress-based scan watchdog, rolling file log (`Documents/AntForestPort.log`, 4 MB), dynamic bridge class scanning, and an in-app H5 RPC capture toggle (up to 600 records).
+
+## What's New in v3.5.1 (2026-12-23)
+
+- **Keep-Alive Auto-Off Duration**: Added a 4-option segmented selector (`Unlimited` / `30 min` / `1 hour` / `2 hours`) in **Settings → Keep-Alive & Status**. Every time keep-alive starts (including via leaf long-press), it counts down and shuts off automatically when elapsed; changing the duration while active recalculates the remaining time immediately.
 
 ## What's New in v3.5.0 (2026-12-22)
 
@@ -79,7 +83,7 @@ Merged 6 core fixes from upstream `walt-chenp/AntForestTrollFools` `v3.3.3` whil
 
 ## Installation & Usage
 
-1. Inject `AntForestPort-v3.5.0-ZhiYao-arm64e.dylib` (A12+) or `AntForestPort-v3.5.0-ZhiYao-universal.dylib` into Alipay using **TrollFools**.
+1. Inject `AntForestPort-v3.5.1-ZhiYao-arm64e.dylib` (A12+) or `AntForestPort-v3.5.1-ZhiYao-universal.dylib` into Alipay using **TrollFools**.
 2. Remove any older version of the dylib first to avoid duplicate hooks.
 3. Force-close and relaunch Alipay, then open Ant Forest.
 4. Tap the floating leaf button to open the panel and configure your desired switches.
@@ -107,7 +111,7 @@ Requires Xcode on macOS:
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer make
 ```
 
-Outputs are generated at `build/AntForestPort-v3.5.0.dylib` and `build/AntForestPort-v3.5.0-iOS14.dylib`.
+Outputs are generated at `build/AntForestPort-v3.5.1.dylib` and `build/AntForestPort-v3.5.1-iOS14.dylib`.
 
 ## Feedback
 

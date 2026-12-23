@@ -1616,6 +1616,8 @@ static void installEarnEnergyCollector(id controller) {
 @property (nonatomic, strong) UISwitch *keepAliveSwitch;
 @property (nonatomic, strong) UISwitch *scheduledSwitch;
 @property (nonatomic, strong) UILabel *scheduledDetailLabel;
+@property (nonatomic, strong) UISegmentedControl *autoOffSegment;
+@property (nonatomic, strong) UILabel *autoOffDetailLabel;
 @end
 
 @interface AntForestSchedulePanel : UIViewController <UITableViewDataSource, UITableViewDelegate>
@@ -2959,7 +2961,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     badgeIcon.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *verTitle = [[UILabel alloc] init];
-    verTitle.text = @"知遥专属版 · v3.5.0";
+    verTitle.text = @"知遥专属版 · v3.5.1";
     verTitle.font = [UIFont systemFontOfSize:18 weight:UIFontWeightBold];
     verTitle.textColor = afDeepTeal();
     verTitle.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2990,7 +2992,14 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 
     NSArray<NSDictionary *> *sections = @[
         @{
-            @"title": @"知遥版 v3.5.0 · 合入上游 v3.3.3 核心修复（本次更新）",
+            @"title": @"知遥版 v3.5.1 · 真后台启动后自动关闭（本次更新）",
+            @"icon": @"sparkles",
+            @"items": @[
+                @"【真后台启动后自动关闭】在「功能设置 → 常驻后台与真后台状态」新增四档时长选择：不限制 / 半小时 / 一小时 / 两小时；每次开启真后台（含长按绿叶）自动倒计时，到点自动关闭并记录日志，运行中切换档位会立即重算剩余时间。"
+            ]
+        },
+        @{
+            @"title": @"知遥版 v3.5.0 · 合入上游 v3.3.3 核心修复",
             @"icon": @"sparkles",
             @"items": @[
                 @"【收取好友能量解耦】关闭「偷取能量」不再拦截「收取自己能量」与日常任务后台回包处理，保留知遥版全局电源总开关与任务总闸。",
@@ -4574,11 +4583,11 @@ static UIImage *afCategoryIcon(NSInteger cat, CGFloat size) {
     UIButton *versionButton = [UIButton buttonWithType:UIButtonTypeSystem];
     versionButton.translatesAutoresizingMaskIntoConstraints = NO;
 #if ENABLE_RAIN_CANVAS_PROBE
-    NSString *verTitle = @"当前版本：v3.5.0 能量雨画布探针版";
+    NSString *verTitle = @"当前版本：v3.5.1 能量雨画布探针版";
 #elif ENABLE_PROBE_LOGS
-    NSString *verTitle = @"当前版本：v3.5.0 能量雨探针版";
+    NSString *verTitle = @"当前版本：v3.5.1 能量雨探针版";
 #else
-    NSString *verTitle = @"当前版本：知遥专属版 · v3.5.0";
+    NSString *verTitle = @"当前版本：知遥专属版 · v3.5.1";
 #endif
     [versionButton setTitle:verTitle forState:UIControlStateNormal];
     [versionButton setTitleColor:afMutedColor() forState:UIControlStateNormal];
@@ -6049,7 +6058,16 @@ static NSString * const kKeepAliveScheduledEnabledKey = @"trueBackgroundSchedule
 static NSString * const kKeepAliveScheduledTimeKey = @"trueBackgroundScheduledShutdownTime";
 static NSString * const kKeepAliveScheduledLastDayKey = @"trueBackgroundScheduledShutdownLastDay";
 static NSString * const kKeepAliveHeartbeatKey = @"keepAliveLastHeartbeatAt";
+static NSString * const kKeepAliveAutoOffDurationKey = @"keepAliveAutoOffDurationMinutes"; // 0=不限制, 30=半小时, 60=一小时, 120=两小时
+static NSString * const kKeepAliveAutoOffDeadlineKey = @"keepAliveAutoOffDeadlineAt";
 static const NSInteger AntForestKeepAliveBadgeTag = 941205;
+
+static NSString *keepAliveAutoOffDurationLabel(NSInteger minutes) {
+    if (minutes == 30) return @"半小时";
+    if (minutes == 60) return @"一小时";
+    if (minutes == 120) return @"两小时";
+    return @"不限制";
+}
 static AVAudioPlayer *sKeepAlivePlayer = nil;
 static NSInteger sKeepAliveWavIndex = 0;
 static NSTimeInterval sKeepAliveLastHeartbeatAt = 0;
@@ -6224,12 +6242,19 @@ static NSString *keepAliveStatusReport(void) {
     NSString *schedStatus = schedOn
         ? [NSString stringWithFormat:@"已开启，每日 %@ 自动关闭真后台；上次执行：%@", schedTime, [d stringForKey:kKeepAliveScheduledLastDayKey] ?: @"尚未执行"]
         : @"已关闭（到点不会执行）";
-    NSMutableString *report = [NSMutableString stringWithFormat:@"常驻后台：%@（长按绿叶可开关）\n持久化保活标志：%@\n宿主后台模式 UIBackgroundModes = %@\n音频会话：%@（采样率 %.0f）\n保活播放器：%@\n%@\n定时关闭真后台：%@\n当前全局自动化：%@\n\n最近记录：\n",
+    NSInteger autoOffMin = [d integerForKey:kKeepAliveAutoOffDurationKey];
+    NSTimeInterval autoOffDeadline = [d doubleForKey:kKeepAliveAutoOffDeadlineKey];
+    NSString *autoOffStatus = keepAliveAutoOffDurationLabel(autoOffMin);
+    if (sKeepAliveRequested && autoOffMin > 0 && autoOffDeadline > now) {
+        NSInteger remainMin = (NSInteger)ceil((autoOffDeadline - now) / 60.0);
+        autoOffStatus = [NSString stringWithFormat:@"启动后 %@（本次剩余约 %ld 分钟）", autoOffStatus, (long)remainMin];
+    }
+    NSMutableString *report = [NSMutableString stringWithFormat:@"常驻后台：%@（长按绿叶可开关）\n持久化保活标志：%@\n宿主后台模式 UIBackgroundModes = %@\n音频会话：%@（采样率 %.0f）\n保活播放器：%@\n%@\n启动后自动关闭：%@\n定时关闭真后台：%@\n当前全局自动化：%@\n\n最近记录：\n",
         sKeepAliveRequested ? @"已开启" : @"已关闭",
         [d boolForKey:kKeepAliveDefaultsKey] ? @"开" : @"关",
         keepAliveBackgroundModesString(),
         sessionDesc, session.sampleRate,
-        playerDesc, hbDesc, schedStatus,
+        playerDesc, hbDesc, autoOffStatus, schedStatus,
         AntForestManager.sharedInstance.enableGlobalAutomation ? @"开" : @"关"];
     if (!sKeepAliveEvents) sKeepAliveEvents = [NSMutableArray array];
     for (NSString *ev in sKeepAliveEvents.reverseObjectEnumerator) [report appendFormat:@"• %@\n", ev];
@@ -6300,6 +6325,17 @@ static void keepAliveMonitorTick(void) {
         keepAlivePlayCurrentSegment();
     }
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    NSTimeInterval autoOffDeadline = [d doubleForKey:kKeepAliveAutoOffDeadlineKey];
+    if (autoOffDeadline > 0 && [[NSDate date] timeIntervalSince1970] >= autoOffDeadline) {
+        NSInteger mins = [d integerForKey:kKeepAliveAutoOffDurationKey];
+        [d removeObjectForKey:kKeepAliveAutoOffDeadlineKey];
+        [d synchronize];
+        NSString *durText = keepAliveAutoOffDurationLabel(mins);
+        keepAliveLogEvent([NSString stringWithFormat:@"已到达启动后%@时长上限，自动关闭真后台", durText]);
+        [[AntForestManager sharedInstance] recordStage:[NSString stringWithFormat:@"常驻后台 · 已满%@，已自动关闭", durText]];
+        keepAliveApply(NO, NO);
+        return;
+    }
     if ([d boolForKey:kKeepAliveScheduledEnabledKey]) {
         NSString *time = [d stringForKey:kKeepAliveScheduledTimeKey];
         if (!time.length) time = @"23:00";
@@ -6322,24 +6358,39 @@ static void keepAliveMonitorTick(void) {
 
 static void keepAliveApply(BOOL enabled, BOOL announce) {
     sKeepAliveRequested = enabled;
-    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:kKeepAliveDefaultsKey];
-    [NSUserDefaults.standardUserDefaults synchronize];
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d setBool:enabled forKey:kKeepAliveDefaultsKey];
+    NSInteger autoOffMin = [d integerForKey:kKeepAliveAutoOffDurationKey];
     if (enabled) {
+        if (autoOffMin > 0) {
+            NSTimeInterval deadline = [[NSDate date] timeIntervalSince1970] + (NSTimeInterval)autoOffMin * 60.0;
+            [d setDouble:deadline forKey:kKeepAliveAutoOffDeadlineKey];
+        } else {
+            [d removeObjectForKey:kKeepAliveAutoOffDeadlineKey];
+        }
+        [d synchronize];
         keepAliveAudioStart();
     } else {
+        [d removeObjectForKey:kKeepAliveAutoOffDeadlineKey];
+        [d synchronize];
         keepAliveAudioStop();
         keepAliveEndBackgroundTask();
     }
     keepAliveRefreshBadge();
-    keepAliveLogEvent(enabled ? @"已开启常驻后台（3 段静音 WAV 循环播放）" : @"已关闭常驻后台");
+    NSString *durNote = (enabled && autoOffMin > 0) ? [NSString stringWithFormat:@"（%@后自动关闭）", keepAliveAutoOffDurationLabel(autoOffMin)] : @"";
+    keepAliveLogEvent(enabled ? [NSString stringWithFormat:@"已开启常驻后台（3 段静音 WAV 循环播放）%@", durNote] : @"已关闭常驻后台");
     [[AntForestManager sharedInstance] recordStage:enabled
-        ? @"常驻后台 · 已开启：3 段静音 WAV 循环 + 续播/重建检查，保持支付宝后台存活；再次长按绿叶可取消"
+        ? [NSString stringWithFormat:@"常驻后台 · 已开启：3 段静音 WAV 循环 + 续播/重建检查%@；再次长按绿叶可取消", durNote]
         : @"常驻后台 · 已关闭"];
     dispatch_async(dispatch_get_main_queue(), ^{
         [[NSNotificationCenter defaultCenter] postNotificationName:@"AFKeepAliveStatusUpdated" object:nil];
     });
     if (!announce) return;
-    NSString *message = enabled ? @"常驻后台已开启\n再次长按绿叶可取消" : @"常驻后台已关闭";
+    NSString *message = enabled
+        ? (autoOffMin > 0
+            ? [NSString stringWithFormat:@"常驻后台已开启\n%@后自动关闭", keepAliveAutoOffDurationLabel(autoOffMin)]
+            : @"常驻后台已开启\n再次长按绿叶可取消")
+        : @"常驻后台已关闭";
     afShowToast(message);
 }
 
@@ -7090,6 +7141,45 @@ static void addLogButton(UIViewController *controller, BOOL reveal) {
     UIView *keepCard = [self cardWithTitle:@"常驻后台（真后台保活）" detail:@"通过 3 段静音 WAV 循环播放保持支付宝后台存活；开启后绿叶右上角显示绿点，长按绿叶也可切换。" switchControl:&_keepAliveSwitch action:@selector(toggleKeepAlive:)];
     [stack addArrangedSubview:keepCard];
 
+    UIView *autoOffCard = [[UIView alloc] init];
+    afGlassCard(autoOffCard, 18);
+    autoOffCard.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *autoOffTitle = [[UILabel alloc] init];
+    autoOffTitle.text = @"启动后自动关闭";
+    autoOffTitle.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightSemibold];
+    autoOffTitle.textColor = afInkColor();
+    autoOffTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    UISegmentedControl *autoOffSeg = [[UISegmentedControl alloc] initWithItems:@[@"不限制", @"半小时", @"一小时", @"两小时"]];
+    autoOffSeg.translatesAutoresizingMaskIntoConstraints = NO;
+    autoOffSeg.selectedSegmentTintColor = afAccentGreen();
+    [autoOffSeg setTitleTextAttributes:@{NSForegroundColorAttributeName: UIColor.whiteColor, NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold]} forState:UIControlStateSelected];
+    [autoOffSeg setTitleTextAttributes:@{NSForegroundColorAttributeName: afInkColor(), NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightMedium]} forState:UIControlStateNormal];
+    [autoOffSeg addTarget:self action:@selector(autoOffDurationChanged:) forControlEvents:UIControlEventValueChanged];
+    self.autoOffSegment = autoOffSeg;
+    UILabel *autoOffDetail = [[UILabel alloc] init];
+    autoOffDetail.font = [UIFont systemFontOfSize:11.5];
+    autoOffDetail.textColor = afMutedColor();
+    autoOffDetail.numberOfLines = 0;
+    autoOffDetail.translatesAutoresizingMaskIntoConstraints = NO;
+    self.autoOffDetailLabel = autoOffDetail;
+    [autoOffCard addSubview:autoOffTitle];
+    [autoOffCard addSubview:autoOffSeg];
+    [autoOffCard addSubview:autoOffDetail];
+    [NSLayoutConstraint activateConstraints:@[
+        [autoOffTitle.topAnchor constraintEqualToAnchor:autoOffCard.topAnchor constant:12],
+        [autoOffTitle.leadingAnchor constraintEqualToAnchor:autoOffCard.leadingAnchor constant:16],
+        [autoOffTitle.trailingAnchor constraintEqualToAnchor:autoOffCard.trailingAnchor constant:-16],
+        [autoOffSeg.topAnchor constraintEqualToAnchor:autoOffTitle.bottomAnchor constant:10],
+        [autoOffSeg.leadingAnchor constraintEqualToAnchor:autoOffCard.leadingAnchor constant:16],
+        [autoOffSeg.trailingAnchor constraintEqualToAnchor:autoOffCard.trailingAnchor constant:-16],
+        [autoOffSeg.heightAnchor constraintEqualToConstant:32],
+        [autoOffDetail.topAnchor constraintEqualToAnchor:autoOffSeg.bottomAnchor constant:8],
+        [autoOffDetail.leadingAnchor constraintEqualToAnchor:autoOffCard.leadingAnchor constant:16],
+        [autoOffDetail.trailingAnchor constraintEqualToAnchor:autoOffCard.trailingAnchor constant:-16],
+        [autoOffDetail.bottomAnchor constraintEqualToAnchor:autoOffCard.bottomAnchor constant:-12],
+    ]];
+    [stack addArrangedSubview:autoOffCard];
+
     UIView *schedCard = [self cardWithTitle:@"定时关闭真后台" detail:@"到达设定时刻自动关闭保活（只停真后台，不改变全局自动化开关）。" switchControl:&_scheduledSwitch action:@selector(toggleScheduledOff:)];
     [stack addArrangedSubview:schedCard];
 
@@ -7241,9 +7331,60 @@ static void addLogButton(UIViewController *controller, BOOL reveal) {
     self.scheduledDetailLabel.text = [NSString stringWithFormat:@"%@ · 每日 %@ 自动关闭真后台；上次执行：%@", on ? @"已开启" : @"已关闭", time, last.length ? last : @"尚未执行"];
 }
 
+- (void)updateAutoOffDetail {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    NSInteger mins = [d integerForKey:kKeepAliveAutoOffDurationKey];
+    NSInteger idx = 0;
+    if (mins == 30) idx = 1;
+    else if (mins == 60) idx = 2;
+    else if (mins == 120) idx = 3;
+    if (self.autoOffSegment) self.autoOffSegment.selectedSegmentIndex = idx;
+    if (mins <= 0) {
+        self.autoOffDetailLabel.text = @"不自动倒计时关闭，仅受「定时关闭真后台」或手动关闭控制。";
+        return;
+    }
+    NSTimeInterval deadline = [d doubleForKey:kKeepAliveAutoOffDeadlineKey];
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    if (sKeepAliveRequested && deadline > now) {
+        NSInteger remainMin = (NSInteger)ceil((deadline - now) / 60.0);
+        self.autoOffDetailLabel.text = [NSString stringWithFormat:@"每次开启后%@自动关闭 · 本次剩余约 %ld 分钟", keepAliveAutoOffDurationLabel(mins), (long)remainMin];
+    } else {
+        self.autoOffDetailLabel.text = [NSString stringWithFormat:@"每次开启真后台时，自动倒计时%@后关闭。", keepAliveAutoOffDurationLabel(mins)];
+    }
+}
+
+- (void)autoOffDurationChanged:(UISegmentedControl *)sender {
+    NSArray<NSNumber *> *options = @[@0, @30, @60, @120];
+    NSInteger idx = sender.selectedSegmentIndex;
+    if (idx < 0 || idx >= (NSInteger)options.count) idx = 0;
+    NSInteger mins = options[idx].integerValue;
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d setInteger:mins forKey:kKeepAliveAutoOffDurationKey];
+    if (sKeepAliveRequested) {
+        if (mins > 0) {
+            [d setDouble:([[NSDate date] timeIntervalSince1970] + (NSTimeInterval)mins * 60.0) forKey:kKeepAliveAutoOffDeadlineKey];
+        } else {
+            [d removeObjectForKey:kKeepAliveAutoOffDeadlineKey];
+        }
+    } else if (mins <= 0) {
+        [d removeObjectForKey:kKeepAliveAutoOffDeadlineKey];
+    }
+    [d synchronize];
+    NSString *label = keepAliveAutoOffDurationLabel(mins);
+    keepAliveLogEvent(mins > 0
+        ? [NSString stringWithFormat:@"启动后自动关闭时长已设为 %@", label]
+        : @"已取消启动后自动关闭时长限制");
+    [self updateAutoOffDetail];
+    [self refreshStatus];
+    afShowToast(mins > 0
+        ? [NSString stringWithFormat:@"每次开启真后台后%@自动关闭", label]
+        : @"已设为不限制时长");
+}
+
 - (void)refreshAll {
     self.keepAliveSwitch.on = sKeepAliveRequested;
     self.scheduledSwitch.on = [NSUserDefaults.standardUserDefaults boolForKey:kKeepAliveScheduledEnabledKey];
+    [self updateAutoOffDetail];
     [self updateScheduledDetail];
     [self refreshStatus];
 }
