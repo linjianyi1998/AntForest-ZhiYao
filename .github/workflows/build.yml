@@ -20,14 +20,24 @@ jobs:
       - name: Run repository sanity tests
         run: make test
 
-      - name: Extract arm64e slice & ad-hoc sign for iPhone 14 Pro (iOS 16.4.1)
+      - name: Extract arm64e slice & ad-hoc sign (iOS 15+ & iOS 14)
         run: |
           cp build/AntForestPort-v3.5.1.dylib build/AntForestPort-v3.5.1-ZhiYao-universal.dylib
           lipo -thin arm64e build/AntForestPort-v3.5.1.dylib -output build/AntForestPort-v3.5.1-ZhiYao-arm64e.dylib
           codesign --force --sign - build/AntForestPort-v3.5.1-ZhiYao-universal.dylib
           codesign --force --sign - build/AntForestPort-v3.5.1-ZhiYao-arm64e.dylib
-          file build/AntForestPort-v3.5.1-ZhiYao-*.dylib
-          ls -lh build/AntForestPort-v3.5.1-ZhiYao-*.dylib
+          codesign --force --sign - build/AntForestPort-v3.5.1-iOS14.dylib
+          lipo -thin arm64e build/AntForestPort-v3.5.1-iOS14.dylib -output build/AntForestPort-v3.5.1-iOS14-arm64e.dylib
+          codesign --force --sign - build/AntForestPort-v3.5.1-iOS14-arm64e.dylib
+          file build/AntForestPort-v3.5.1*.dylib
+          ls -lh build/AntForestPort-v3.5.1*.dylib
+
+      - name: Verify iOS 14 dylib weak-linking
+        run: |
+          echo "=== iOS 14 minos check ==="
+          otool -l build/AntForestPort-v3.5.1-iOS14.dylib | grep -A 3 LC_BUILD_VERSION | head -n 12
+          echo "=== iOS 14 Sheet symbols (should be weak or absent) ==="
+          nm -m build/AntForestPort-v3.5.1-iOS14.dylib | grep -iE 'UISheetPresentationController|customDetent' || echo "No strong sheet symbols"
 
       - name: Upload built dylibs
         uses: actions/upload-artifact@v4
@@ -37,3 +47,5 @@ jobs:
             build/AntForestPort-v3.5.1-ZhiYao-universal.dylib
             build/AntForestPort-v3.5.1-ZhiYao-arm64e.dylib
             build/AntForestPort-v3.5.1.dylib
+            build/AntForestPort-v3.5.1-iOS14.dylib
+            build/AntForestPort-v3.5.1-iOS14-arm64e.dylib
